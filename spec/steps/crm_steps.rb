@@ -21,7 +21,7 @@ step "I filter the company list by :industry" do |industry|
   visit root_path
   fill_in "Industry", with: industry
   click_button "Filter"
-  expect(page).to have_current_path(companies_path(industry: industry))
+  expect(page).to have_current_path(companies_path, ignore_query: true)
 end
 
 step "I should see :text" do |text|

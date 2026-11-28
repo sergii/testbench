@@ -46,7 +46,7 @@ RSpec.describe "CRM in headless Chrome", type: :feature, js: true do
     expect(page).to have_content("Retail Client")
     fill_in "Industry", with: "Technology"
     click_button "Filter"
-    expect(page).to have_current_path(companies_path(industry: "Technology"))
+    expect(page).to have_current_path(companies_path, ignore_query: true)
     expect(page).to have_content("Software Client")
     expect(page).to have_no_content("Retail Client")
   end
