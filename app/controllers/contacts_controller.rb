@@ -8,7 +8,7 @@ class ContactsController < ApplicationController
   def create
     @contact = @company.contacts.build(params.require(:contact).permit(:name, :email, :phone))
     if @contact.save
-      redirect_to @company, notice: "Contact created."
+      redirect_to @company, status: :see_other, notice: "Contact created."
     else
       render :new, status: :unprocessable_content
     end

@@ -19,7 +19,7 @@ class CompaniesController < ApplicationController
   def create
     @company = Company.new(company_params)
     if @company.save
-      redirect_to @company, notice: "Company created."
+      redirect_to @company, status: :see_other, notice: "Company created."
     else
       render :new, status: :unprocessable_content
     end
@@ -30,7 +30,7 @@ class CompaniesController < ApplicationController
 
   def update
     if @company.update(company_params)
-      redirect_to @company, notice: "Company updated."
+      redirect_to @company, status: :see_other, notice: "Company updated."
     else
       render :edit, status: :unprocessable_content
     end

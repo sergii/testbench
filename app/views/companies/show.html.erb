@@ -10,7 +10,8 @@
   <% @deals.each do |deal| %>
     <tr id="<%= dom_id(deal) %>"><td><%= deal.title %></td><td><%= number_to_currency(deal.amount_cents / 100.0) %></td><td>
       <%= form_with model: deal, class: "inline" do |f| %>
-        <%= f.select :stage, Deal.stages.keys.map { |stage| [stage.humanize, stage] }, {}, { aria: { label: "Stage for #{deal.title}" } } %><%= f.submit "Update stage" %>
+        <%= f.label :stage, "Stage for #{deal.title}", for: "deal_#{deal.id}_stage" %>
+        <%= f.select :stage, Deal.stages.keys.map { |stage| [stage.humanize, stage] }, {}, { id: "deal_#{deal.id}_stage" } %><%= f.submit "Update stage" %>
       <% end %>
     </td></tr>
   <% end %>

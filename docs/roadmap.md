@@ -1,6 +1,6 @@
 # Roadmap
 
-- Phase 00: Plain CRM Rails app, PostgreSQL persistent Docker volume, RSpec, FactoryBot, Capybara, ERB, Propshaft and Importmap. Establish a repeatable benchmark workload before claiming speedups.
+- Phase 00: Plain CRM Rails app, PostgreSQL persistent Docker volume, RSpec, FactoryBot, Capybara, Selenium headless Chrome, Turnip Gherkin, ERB, Propshaft and Importmap. Establish a repeatable benchmark workload before claiming speedups.
 - Phase 01: PostgreSQL tmpfs, same version and default durability.
 - Phase 02: PostgreSQL tuning on persistent storage, one setting at a time.
 - Phase 03: Combine tmpfs and tuning.

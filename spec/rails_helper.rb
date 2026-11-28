@@ -5,6 +5,9 @@ require_relative "../config/environment"
 abort("The Rails environment is running in production!") if Rails.env.production?
 require "rspec/rails"
 require "capybara/rspec"
+require "selenium-webdriver"
+
+Capybara.javascript_driver = :selenium_chrome_headless
 
 ActiveRecord::Migration.maintain_test_schema!
 

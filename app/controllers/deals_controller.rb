@@ -8,7 +8,7 @@ class DealsController < ApplicationController
     @company = Company.find(params[:company_id])
     @deal = @company.deals.build(params.require(:deal).permit(:title, :amount_cents, :stage))
     if @deal.save
-      redirect_to @company, notice: "Deal created."
+      redirect_to @company, status: :see_other, notice: "Deal created."
     else
       render :new, status: :unprocessable_content
     end
@@ -17,9 +17,9 @@ class DealsController < ApplicationController
   def update
     @deal = Deal.find(params[:id])
     if @deal.update(params.require(:deal).permit(:stage))
-      redirect_to @deal.company, notice: "Deal updated."
+      redirect_to @deal.company, status: :see_other, notice: "Deal updated."
     else
-      redirect_to @deal.company, alert: @deal.errors.full_messages.to_sentence
+      redirect_to @deal.company, status: :see_other, alert: @deal.errors.full_messages.to_sentence
     end
   end
 end

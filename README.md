@@ -23,7 +23,17 @@ bundle exec rspec --seed 12345 --tag js
 bundle exec rspec --seed 12345
 ```
 
-The first command group uses RackTest for non-JavaScript system specs. The JavaScript spec uses Selenium and headless Chrome. CI exercises both. Local and CI use the same Compose configuration, a dedicated PostgreSQL instance on port 55432 and a persistent named volume. No durability or memory tweaks.
+Non-JavaScript system specs use RackTest. All JavaScript examples and Turnip Gherkin scenarios use the same Capybara Selenium headless Chrome driver. CI runs non-JavaScript, Selenium RSpec and Selenium Turnip separately. Missing Gherkin steps fail instead of being skipped.
+
+Run specific browser workloads:
+
+```sh
+bundle exec rspec spec/system/javascript_spec.rb --seed 12345
+bundle exec rspec spec/features --seed 12345
+bundle exec rspec spec/features/deal_pipeline.feature --format documentation
+```
+
+ Local and CI use the same Compose configuration, a dedicated PostgreSQL instance on port 55432 and a persistent named volume. No durability or memory tweaks.
 
 ## Baseline status
 

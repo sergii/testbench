@@ -8,7 +8,7 @@ class ActivitiesController < ApplicationController
   def create
     @activity = @company.activities.build(params.require(:activity).permit(:kind, :body))
     if @activity.save
-      redirect_to @company, notice: "Activity recorded."
+      redirect_to @company, status: :see_other, notice: "Activity recorded."
     else
       render :new, status: :unprocessable_content
     end

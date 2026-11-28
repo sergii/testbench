@@ -21,8 +21,10 @@ jobs:
         run: bin/rails db:prepare
       - name: Run non-JavaScript specs
         run: bundle exec rspec --seed 12345 --tag '~js'
-      - name: Run real browser specs
-        run: bundle exec rspec --seed 12345 --tag js
+      - name: Run Selenium RSpec specs
+        run: bundle exec rspec spec/system/javascript_spec.rb --seed 12345
+      - name: Run Selenium Turnip features
+        run: bundle exec rspec spec/features --seed 12345
       - name: Save resolved dependencies and schema
         if: always()
         uses: actions/upload-artifact@v4

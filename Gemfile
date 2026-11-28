@@ -18,4 +18,5 @@ end
 group :test do
   gem "capybara"
   gem "selenium-webdriver"
+  gem "turnip", "~> 4.4", require: false
 end

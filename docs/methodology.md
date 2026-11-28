@@ -6,4 +6,4 @@ Before timed comparisons, commit the resolved Gemfile.lock and generated db/sche
 
 Compare a single changed factor against the baseline. Use repeated runs, median and dispersion. Record failures, query counts, SQL time and factory time where appropriate. Instrumentation may change the workload; run profiling separately from headline benchmarks.
 
-Initial correctness smoke tests exercise validation, associations, JSONB containment, transactional rollback, HTTP requests, RackTest flows and one real JavaScript browser flow. Do not extrapolate them to 1,000 or 10,000 tests without an explicit reproducible workload.
+Initial correctness smoke tests exercise validation, associations, JSONB containment, transactional rollback, HTTP requests, RackTest flows and real Selenium headless Chrome flows in RSpec and Turnip Gherkin. Keep RackTest, native Selenium RSpec and Selenium Turnip as separate workloads. Do not extrapolate them to 1,000 or 10,000 tests without an explicit reproducible workload.
