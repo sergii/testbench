@@ -7,6 +7,8 @@ require "rspec/rails"
 require "capybara/rspec"
 require "selenium-webdriver"
 
+require_relative "support/chrome_reset"
+
 Capybara.javascript_driver = :selenium_chrome_headless
 
 ActiveRecord::Migration.maintain_test_schema!

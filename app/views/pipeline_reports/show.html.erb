@@ -1,0 +1,10 @@
+<h1>Pipeline report</h1>
+<section class="panel">
+  <p>Open pipeline: <%= number_to_currency(@summary.open_amount_cents / 100.0) %></p>
+  <p>Won revenue: <%= number_to_currency(@summary.won_amount_cents / 100.0) %></p>
+  <p>Weighted pipeline including won: <%= number_to_currency(@summary.weighted_amount_cents / 100.0) %></p>
+  <table><thead><tr><th>Stage</th><th>Deals</th></tr></thead><tbody>
+  <% PipelineSummary::STAGES.each do |stage| %><tr><td><%= stage.humanize %></td><td><%= @counts.fetch(stage, 0) %></td></tr><% end %>
+  </tbody></table>
+</section>
+<p><%= link_to "Companies", root_path %></p>

@@ -1,0 +1,8 @@
+<h1>New task</h1><p><%= @company.name %></p>
+<section class="panel"><%= render "shared/errors", record: @task %>
+<%= form_with model: [@company, @task], class: "stack" do |f| %>
+  <%= f.label :title %><%= f.text_field :title, required: true %>
+  <%= f.label :due_on, "Due date" %><%= f.date_field :due_on, required: true %>
+  <%= f.label :priority %><%= f.select :priority, Task.priorities.keys.map { |priority| [priority.humanize, priority] } %>
+  <%= f.submit "Create task", class: "button" %>
+<% end %></section>

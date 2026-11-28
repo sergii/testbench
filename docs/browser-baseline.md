@@ -1,0 +1,3 @@
+# Browser baseline
+
+The original CI run on Chrome 158 failed inside Capybara 3.40's Chrome reset because Storage.clearDataForOrigin rejected the wildcard origin. The test-only compatibility module uses Capybara's generic reset, including cookie and current-origin web storage clearing, and closes additional windows. This is suitable for the single-origin synthetic CRM. It is not a general multi-origin reset strategy. Keep this fixed across benchmark profiles; do not interpret it as a performance optimization. Remove it only after validating a compatible upstream release and re-establishing the baseline.

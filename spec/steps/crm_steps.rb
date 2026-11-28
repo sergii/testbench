@@ -65,3 +65,16 @@ end
 step "the meeting :body should be stored in the account" do |body|
   expect(@company.activities.find_by!(body: body)).to be_meeting
 end
+
+step "a customer account with a pending task named :title" do |title|
+  @company = create(:company)
+  @task = create(:task, company: @company, title: title)
+end
+
+step "I complete the pending task" do
+  within("#task_#{@task.id}") { click_button "Complete task" }
+end
+
+step "the follow-up task should be completed in the database" do
+  expect(@task.reload).to be_completed
+end

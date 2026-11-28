@@ -20,3 +20,17 @@
 <section class="panel"><div class="toolbar"><h2>Activity</h2><%= link_to "Record activity", new_company_activity_path(@company), class: "button secondary" %></div>
   <% @activities.each do |activity| %><article class="activity"><strong><%= activity.kind.humanize %></strong><p><%= activity.body %></p><small><%= activity.created_at.to_fs(:short) %></small></article><% end %>
 </section>
+
+<section class="panel">
+  <div class="toolbar"><h2>Tasks</h2><%= link_to "Add task", new_company_task_path(@company), class: "button secondary" %></div>
+  <% @company.tasks.order(:due_on, :id).each do |task| %>
+    <article id="<%= dom_id(task) %>" class="activity">
+      <strong><%= task.title %></strong>
+      <p><%= task.priority.humanize %> · <%= task.due_on %> · <%= task.status.humanize %></p>
+      <% if task.pending? %>
+        <%= button_to "Complete task", task_path(task), method: :patch, params: { task: { status: "completed" } } %>
+      <% end %>
+    </article>
+  <% end %>
+</section>
+<p><%= link_to "Pipeline report", pipeline_report_path %></p>

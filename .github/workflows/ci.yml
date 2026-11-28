@@ -22,7 +22,7 @@ jobs:
       - name: Run non-JavaScript specs
         run: bundle exec rspec --seed 12345 --tag '~js'
       - name: Run Selenium RSpec specs
-        run: bundle exec rspec spec/system/javascript_spec.rb --seed 12345
+        run: bundle exec rspec spec/system --tag js --seed 12345
       - name: Run Selenium Turnip features
         run: bundle exec rspec spec/features --seed 12345
       - name: Save resolved dependencies and schema
