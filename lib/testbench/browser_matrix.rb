@@ -5,34 +5,38 @@ require "securerandom"
 module Testbench
   module BrowserMatrix
     MODES = %w[selenium specdrive rails-jsdom].freeze
-    ORDER = (MODES + MODES.reverse).freeze
+    NATIVE_MODES = %w[specdrive native-real native-optimized rails-jsdom].freeze
     module_function
 
-    def run(examples, runs)
+    def run(examples, runs, suite = "original")
+      raise Benchmark::Error, "Unknown matrix suite" unless %w[original native-css].include?(suite)
+      modes = suite == "native-css" ? NATIVE_MODES : MODES
+      order = modes + modes.reverse
       raise Benchmark::Error, "Invalid examples/runs" unless (1..10_000).cover?(examples) && (1..10).cover?(runs)
       directory = File.join(Benchmark::ROOT, "benchmarks/results", "browser-matrix-#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{SecureRandom.hex(4)}")
       FileUtils.mkdir_p(directory)
       %w[Gemfile.browser_matrix.lock package-lock.json].each { |file| FileUtils.cp(File.join(Benchmark::ROOT, file), directory) }
-      result = { "status" => "running", "examples" => examples, "runs_per_block" => runs, "order" => ORDER,
+      result = { "status" => "running", "examples" => examples, "runs_per_block" => runs, "order" => order, "suite" => suite,
         "environment" => Benchmark.environment.merge("node" => Benchmark.capture("node", "--version"),
           "npm" => Benchmark.capture("npm", "--version"), "matrix_lock_sha256" => Benchmark.file_digest("Gemfile.browser_matrix.lock"),
-          "npm_lock_sha256" => Benchmark.file_digest("package-lock.json"), "scenario_sha256" => Benchmark.file_digest("benchmarks/browser_matrix/scenario.rb")),
+          "npm_lock_sha256" => Benchmark.file_digest("package-lock.json"), "scenario_sha256" => Benchmark.file_digest(suite == "native-css" ? "benchmarks/browser_matrix/native_scenario.rb" : "benchmarks/browser_matrix/scenario.rb")),
         "samples" => [] }
       save = -> { File.write(File.join(directory, "result.json"), JSON.pretty_generate(result)) }
       save.call
       begin
         # A small full-success gate is required before collecting timings.
-        MODES.each { |mode| sample(directory, result, mode, "gate", [examples, 3].min, false); save.call }
-        ORDER.each_with_index do |mode, block|
+        modes.each { |mode| sample(directory, result, mode, "gate", [examples, 3].min, false); save.call }
+        order.each_with_index do |mode, block|
           sample(directory, result, mode, "block-#{block + 1}-warmup", examples, false)
           runs.times { |i| sample(directory, result, mode, "block-#{block + 1}-run-#{i + 1}", examples, true); save.call }
         end
-        result["statistics"] = MODES.to_h do |mode|
+        result["statistics"] = modes.to_h do |mode|
           values = result["samples"].select { |s| s["mode"] == mode && s["measured"] }.map { |s| s.fetch("wall_seconds") }
           [mode, Benchmark.statistics(values)]
         end
-        baseline = result["statistics"]["selenium"]["median"]
-        result["speedup_vs_selenium"] = result["statistics"].transform_values { |s| baseline / s.fetch("median") }
+        reference = suite == "native-css" ? "rails-jsdom" : "selenium"
+        baseline = result["statistics"].fetch(reference).fetch("median")
+        result["speedup_vs_#{reference}"] = result["statistics"].transform_values { |s| baseline / s.fetch("median") }
         result["status"] = "passed"
         save.call
         puts JSON.pretty_generate(result.reject { |key, _| key == "samples" })
@@ -50,7 +54,7 @@ module Testbench
       log = File.join(directory, "#{prefix}.log")
       row = Benchmark.execute(["bundle", "exec", "ruby", "benchmarks/browser_matrix/scenario_test.rb", "--seed", "12345"],
         log_path: log, timeout: 1800, env: { "RAILS_ENV" => "test", "TESTBENCH_MATRIX_DRIVER" => mode,
-          "TESTBENCH_MATRIX_EXAMPLES" => count.to_s, "TESTBENCH_MATRIX_REPORT" => report })
+          "TESTBENCH_MATRIX_SUITE" => result.fetch("suite"), "TESTBENCH_MATRIX_EXAMPLES" => count.to_s, "TESTBENCH_MATRIX_REPORT" => report })
       row.merge!("mode" => mode, "label" => label, "measured" => measured, "report" => File.basename(report), "log" => File.basename(log))
       result["samples"] << row
       evidence = File.file?(report) ? File.readlines(report).map { |line| JSON.parse(line) } : []
@@ -71,7 +75,7 @@ module Testbench
 end
 
 begin
-  Testbench::BrowserMatrix.run(Integer(ARGV.fetch(0, "100")), Integer(ARGV.fetch(1, "3")))
+  Testbench::BrowserMatrix.run(Integer(ARGV.fetch(0, "100")), Integer(ARGV.fetch(1, "3")), ARGV.fetch(2, "original"))
 rescue Testbench::Benchmark::Error, ArgumentError => error
   warn error.message
   exit 1

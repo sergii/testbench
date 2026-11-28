@@ -3,10 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source bin/lib/environment.sh
 if [ "${1:-}" = --help ]; then
-  printf 'Usage: bin/benchmark-browser-matrix [examples=100] [runs=3]\n'
+  printf 'Usage: bin/benchmark-browser-matrix [examples=100] [runs=3] [original|native-css]\n'
   exit 0
 fi
-[ "$#" -le 2 ] || die "Too many arguments."
+[ "$#" -le 3 ] || die "Too many arguments."
 required_ruby="$(tr -d '[:space:]' < .ruby-version)"
 activate_ruby || die "Run bin/setup first."
 guard_local_database
@@ -26,4 +26,4 @@ export BUNDLE_FROZEN=true
 bundle exec specdrive setup
 bundle exec specdrive doctor
 if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
-exec ruby lib/testbench/browser_matrix.rb "${1:-100}" "${2:-3}"
+exec ruby lib/testbench/browser_matrix.rb "${1:-100}" "${2:-3}" "${3:-original}"
