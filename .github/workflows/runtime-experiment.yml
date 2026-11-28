@@ -1,0 +1,38 @@
+name: Ruby YJIT runtime experiment
+on:
+  pull_request:
+    paths:
+      - 'bin/benchmark-runtime'
+      - 'lib/testbench/runtime*.rb'
+      - '.github/workflows/runtime-experiment.yml'
+  workflow_dispatch:
+jobs:
+  yjit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [synthetic-unit, synthetic-db, synthetic-factories, fast]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Prepare baseline
+        run: |
+          bash -n bin/benchmark-runtime
+          bin/setup
+      - name: Paired YJIT experiment
+        run: bin/benchmark-runtime ${{ matrix.workload }} 1000 3
+      - name: Upload raw runtime reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yjit-${{ matrix.workload }}
+          path: benchmarks/results/
+          if-no-files-found: ignore
+      - name: Stop disposable CI database
+        if: always()
+        run: docker compose down -v

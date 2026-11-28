@@ -152,6 +152,16 @@ module Testbench
       log_path = File.join(directory, "#{label}.log")
       command = ["bin/test", options[:workload], "--seed", options[:seed].to_s, "--format", "json", "--out", report_path]
       env = { "TESTBENCH_EXAMPLES" => options[:examples]&.to_s, "TESTBENCH_FACTORY_STRATEGY" => options[:factory_strategy], "TESTBENCH_SETUP_STRATEGY" => options[:setup_strategy], "TESTBENCH_RECIPE_STRATEGY" => options[:recipe_strategy] }
+      runtime_path = File.join(directory, "#{label}.runtime.json")
+      if options[:yjit]
+        env["TESTBENCH_RUNTIME_REPORT"] = runtime_path
+        env["TESTBENCH_YJIT_MODE"] = options[:yjit]
+        env["RUBYOPT"] = options[:yjit] == "on" ? "--yjit" : "--yjit-disable"
+        env["RUBY_YJIT_ENABLE"] = nil
+      else
+        env["TESTBENCH_RUNTIME_REPORT"] = nil
+        env["TESTBENCH_YJIT_MODE"] = nil
+      end
       result = execute(command, log_path: log_path, timeout: options[:timeout], env: env)
       report = File.file?(report_path) ? JSON.parse(File.read(report_path)) : {}
       summary = report.fetch("summary", {})
@@ -167,6 +177,17 @@ module Testbench
       if options[:examples] && summary["example_count"] != options[:examples]
         result["valid"] = false
         warn "Expected #{options[:examples]} examples, got #{summary['example_count']}"
+      end
+      if options[:yjit]
+        runtime = File.file?(runtime_path) ? JSON.parse(File.read(runtime_path)) : {}
+        result["runtime"] = runtime
+        result["runtime_report"] = File.basename(runtime_path)
+        unless runtime["yjit_enabled"] == (options[:yjit] == "on") &&
+            %w[allocated_objects gc_count minor_gc_count major_gc_count spec_helper_to_suite_end_seconds].all? { |key| runtime[key].is_a?(Numeric) && runtime[key] >= 0 } &&
+            (options[:workload] == "synthetic-unit" || runtime["rails_require_seconds"].is_a?(Numeric))
+          result["valid"] = false
+          warn "Missing or inconsistent RSpec runtime evidence in #{label}"
+        end
       end
       result["example_ids_sha256"] = Digest::SHA256.hexdigest(JSON.generate(report.fetch("examples", []).map { |example| example.fetch("id") }.sort)) if result["valid"]
       result["examples_per_second"] = summary["example_count"] / result["wall_seconds"] if result["valid"]
@@ -199,6 +220,7 @@ module Testbench
         o.on("--factory-strategy NAME", %w[create build build_stubbed]) { |v| options[:factory_strategy] = v }
         o.on("--setup-strategy NAME", %w[per_example shared_graph yaml_fixtures]) { |v| options[:setup_strategy] = v }
         o.on("--recipe-strategy NAME", %w[let_per_example let_it_be explicit_associations factory_default]) { |v| options[:recipe_strategy] = v }
+        o.on("--yjit MODE", %w[on off]) { |v| options[:yjit] = v }
         o.on("--examples N", Integer) { |v| options[:examples] = v }
         o.on("--runs N", Integer) { |v| options[:runs] = v }
         o.on("--warmup N", Integer) { |v| options[:warmup] = v }
@@ -237,7 +259,12 @@ module Testbench
       elsif options[:setup_strategy]
         raise Error, "--setup-strategy is only valid for synthetic-persisted-setup"
       end
+      if options[:yjit]
+        raise Error, "YJIT mode is supported only for fast, synthetic-unit, synthetic-db and synthetic-factories" unless %w[fast synthetic-unit synthetic-db synthetic-factories].include?(options[:workload])
+        raise Error, "Unset RUBYOPT and RUBY_YJIT_ENABLE for explicit runtime experiments" if ENV.key?("RUBYOPT") || ENV.key?("RUBY_YJIT_ENABLE")
+      end
       metadata = environment
+      metadata["requested_yjit"] = options[:yjit] if options[:yjit]
       if recipe
         metadata["recipe_strategy"] = options[:recipe_strategy]
         metadata["recipe_lock_sha256"] = file_digest("Gemfile.profile.lock")
@@ -278,6 +305,13 @@ module Testbench
       complete = measured.size == options[:runs] && manifest["samples"].all? { |s| s["valid"] } && counts.size == 1 && ids.size == 1
       manifest["status"] = complete ? "passed" : "failed"
       manifest["statistics"] = complete ? statistics(measured.map { |s| s["wall_seconds"] }) : {}
+      if complete && options[:yjit]
+        metrics = %w[allocated_objects gc_count minor_gc_count major_gc_count gc_seconds peak_rss_kib rails_require_seconds spec_helper_to_suite_end_seconds]
+        manifest["runtime_statistics"] = metrics.to_h do |key|
+          values = measured.map { |sample| sample.dig("runtime", key) }
+          [key, values.all? { |value| value.is_a?(Numeric) } ? statistics(values) : nil]
+        end
+      end
       manifest["example_count"] = counts.first if complete
       manifest["example_ids_sha256"] = ids.first if complete
       write_results(directory, manifest)
@@ -321,6 +355,16 @@ module Testbench
             baseline.dig("environment", "recipe_lock_sha256") &&
             baseline.dig("environment", "recipe_lock_sha256") == candidate.dig("environment", "recipe_lock_sha256")
           raise Error, "Incompatible recipe comparison"
+        end
+      end
+      if baseline.dig("options", "yjit") || candidate.dig("options", "yjit")
+        [baseline, candidate].each do |result|
+          mode = result.dig("options", "yjit")
+          unless %w[on off].include?(mode) && mode == result.dig("environment", "requested_yjit") &&
+              result.fetch("samples", []).any? &&
+              result["samples"].all? { |sample| sample.dig("runtime", "yjit_enabled") == (mode == "on") }
+            raise Error, "Missing actual RSpec YJIT evidence"
+          end
         end
       end
       changes = (baseline.fetch("environment").keys | candidate.fetch("environment").keys).filter_map do |key|

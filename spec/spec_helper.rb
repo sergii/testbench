@@ -1,3 +1,8 @@
+if ENV["TESTBENCH_RUNTIME_REPORT"]
+  require_relative "../lib/testbench/runtime_probe"
+  Testbench::RuntimeProbe.start!
+end
+
 RSpec.configure do |config|
   config.expect_with :rspec do |expectations|
     expectations.include_chain_clauses_in_custom_matcher_descriptions = true

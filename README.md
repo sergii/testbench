@@ -68,3 +68,5 @@ Factory strategy experiment: `bin/benchmark-factories 1000 3`. See [factory stra
 Persisted setup experiment: `bin/benchmark-fixtures 1000 3`. See [fixtures experiment](docs/fixtures-experiment.md) and [TestProf findings](docs/testprof-findings.md).
 
 TestProf recipe comparisons: `bin/benchmark-recipes 1000 3`. See [TestProf recipes](docs/testprof-recipes.md).
+
+Ruby runtime experiment: `bin/benchmark-runtime synthetic-db 1000 3`. See [YJIT and GC measurements](docs/ruby-runtime.md).
