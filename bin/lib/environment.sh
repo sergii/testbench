@@ -45,6 +45,13 @@ activate_ruby() {
 guard_local_database() {
   [ -z "${DATABASE_URL:-}" ] || die "Unset DATABASE_URL before using the local TestBench scripts."
   [ "${TESTBENCH_DB_HOST:-127.0.0.1}" = "127.0.0.1" ] || die "TESTBENCH_DB_HOST must be 127.0.0.1 for the local baseline."
-  [ "${TESTBENCH_DB_PORT:-55432}" = "55432" ] || die "TESTBENCH_DB_PORT must be 55432 for the local baseline."
+  case "${TESTBENCH_DB_PORT:-55432}" in
+    55432) ;;
+    55433)
+      [ "${TESTBENCH_EXPERIMENT_DB:-}" = "1" ] || die "Port 55433 is reserved for bin/benchmark-storage."
+      case "${COMPOSE_PROJECT_NAME:-}" in testbench-storage-*) ;; *) die "Missing isolated experiment project." ;; esac
+      ;;
+    *) die "Use port 55432 for the local baseline or the dedicated storage experiment." ;;
+  esac
   [ "${TESTBENCH_DB_USER:-testbench}" = "testbench" ] || die "TESTBENCH_DB_USER must be testbench for the local baseline."
 }

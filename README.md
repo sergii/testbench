@@ -54,3 +54,5 @@ The account performance report uses independent SQL aggregate subqueries and LEF
 Run `bin/setup` first, then `bin/benchmark run --profile baseline --workload fast --warmup 1 --runs 5`. See [benchmark engine](docs/benchmark-engine.md) for result format and comparison rules.
 
 Synthetic workloads: `bin/benchmark run --profile baseline --workload synthetic-db --examples 1000 --runs 5`. Four separate synthetic profiles support 1–10,000 examples without inflating the functional suite.
+
+Compare default PostgreSQL disk storage with isolated tmpfs: `bin/benchmark-storage synthetic-db 1000 3`. See [storage experiment](docs/storage-experiment.md). The development database on port 55432 is preserved.

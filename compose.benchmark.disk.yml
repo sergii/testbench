@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:19.0-bookworm
+    environment:
+      POSTGRES_USER: testbench
+      POSTGRES_PASSWORD: testbench
+      POSTGRES_DB: testbench_development
+    ports:
+      - "127.0.0.1:55433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testbench -d testbench_development"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres_data:

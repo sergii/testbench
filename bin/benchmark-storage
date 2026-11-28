@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+
+usage() {
+  printf 'Usage: bin/benchmark-storage [synthetic-db|synthetic-factories|synthetic-requests|fast] [examples] [runs]\n'
+  printf 'Default: synthetic-db 1000 3. Runs disk/tmpfs/tmpfs/disk with one warmup per block.\n'
+}
+case "${1:-}" in --help|-h) usage; exit 0 ;; esac
+[ "$#" -le 3 ] || die "Too many arguments."
+workload="${1:-synthetic-db}"
+examples="${2:-1000}"
+runs="${3:-3}"
+case "$workload" in synthetic-db|synthetic-factories|synthetic-requests|fast) ;; *) die "Unsupported storage workload." ;; esac
+case "$examples" in ''|*[!0-9]*) die "Invalid example count." ;; esac
+case "$runs" in ''|*[!0-9]*) die "Invalid run count." ;; esac
+[ "$examples" -ge 1 ] && [ "$examples" -le 10000 ] || die "Examples must be 1..10000."
+[ "$runs" -ge 1 ] && [ "$runs" -le 100 ] || die "Runs must be 1..100."
+[ -z "${DOCKER_HOST:-}" ] && [ -z "${DATABASE_URL:-}" ] || die "Unset DOCKER_HOST and DATABASE_URL first."
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+activate_ruby || die "Run bin/setup first."
+bundle check >/dev/null || die "Run bin/setup first."
+has docker || die "Docker is required."
+context="$(docker context show)"
+endpoint="$(docker context inspect "$context" --format '{{.Endpoints.docker.Host}}')"
+case "$endpoint" in unix://*) ;; *) die "Only a local Unix-socket Docker context is supported." ;; esac
+docker info >/dev/null || die "Start Docker first."
+
+export TESTBENCH_DB_HOST=127.0.0.1 TESTBENCH_DB_PORT=55433 TESTBENCH_DB_USER=testbench TESTBENCH_DB_PASSWORD=testbench
+export TESTBENCH_EXPERIMENT_DB=1 RAILS_ENV=test
+export COMPOSE_DISABLE_ENV_FILE=1
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME
+experiment="storage-$(date -u +%Y%m%dT%H%M%S)-$$"
+base="$PWD/benchmarks/results"
+mkdir -p "$base"
+active=0
+
+cleanup() {
+  if [ "$active" = 1 ]; then
+    docker compose down --volumes --remove-orphans
+    active=0
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+run_block() {
+  local mode="$1" block="$2"
+  export COMPOSE_FILE="$PWD/compose.benchmark.$mode.yml"
+  export COMPOSE_PROJECT_NAME="testbench-storage-$(printf '%s' "$experiment" | tr '[:upper:]' '[:lower:]')-$block"
+  [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ] || die "Experiment project already exists."
+  [ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ] || die "Experiment volume already exists."
+  active=1
+  docker compose up -d --wait postgres
+  bundle exec ruby bin/rails db:prepare
+  filesystem="$(docker compose exec -T postgres sh -c 'stat -f -c %T "$PGDATA"')"
+  case "$mode:$filesystem" in
+    tmpfs:tmpfs) ;;
+    disk:tmpfs) die "Disk block is unexpectedly on tmpfs." ;;
+    disk:*) ;;
+    *) die "Expected tmpfs, found $filesystem." ;;
+  esac
+  args=(run --profile "$mode" --run-id "$experiment-$block-$mode" --workload "$workload" --warmup 1 --runs "$runs" --timeout 1800)
+  if [ "$workload" != fast ]; then args+=(--examples "$examples"); fi
+  bin/benchmark "${args[@]}"
+  cleanup
+}
+run_block disk 1
+run_block tmpfs 2
+run_block tmpfs 3
+run_block disk 4
+ruby lib/testbench/storage_comparison.rb "$base/$experiment-1-disk/result.json" "$base/$experiment-2-tmpfs/result.json" | tee "$base/$experiment-pair-1.json"
+ruby lib/testbench/storage_comparison.rb "$base/$experiment-4-disk/result.json" "$base/$experiment-3-tmpfs/result.json" | tee "$base/$experiment-pair-2.json"
+printf '\nExperiment: %s\nRaw samples and both paired comparisons: %s\n' "$experiment" "$base"
