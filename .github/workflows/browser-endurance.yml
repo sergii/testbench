@@ -32,7 +32,7 @@ jobs:
       - run: bash -n bin/benchmark-browser-scale
       - name: Endurance gate
         env:
-          EXAMPLES: ${{ inputs.examples || '1000' }}
+          EXAMPLES: ${{ inputs.examples || '10000' }}
         run: bin/benchmark-browser-scale 100 "$EXAMPLES"
       - if: always()
         uses: actions/upload-artifact@v4
