@@ -72,7 +72,7 @@ module Testbench
         "yjit_enabled" => defined?(RubyVM::YJIT) ? RubyVM::YJIT.enabled? : nil,
         "gc_flags" => ENV.select { |key, _| key.start_with?("RUBY_GC_") },
         "os" => capture("uname", "-srm"),
-        "cpu" => capture("sysctl", "-n", "machdep.cpu.brand_string") || capture("lscpu"),
+        "cpu" => capture("sysctl", "-n", "machdep.cpu.brand_string") || capture("grep", "-m1", "model name", "/proc/cpuinfo") || capture("uname", "-m"),
         "logical_cpus" => capture("getconf", "_NPROCESSORS_ONLN"),
         "host_memory" => capture("sysctl", "-n", "hw.memsize") || capture("grep", "MemTotal", "/proc/meminfo"),
         "docker" => capture("docker", "version", "--format", "{{.Server.Version}}"),
