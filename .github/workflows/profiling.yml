@@ -40,7 +40,8 @@ jobs:
         run: |
           test "$(find benchmarks/profiles -name rspec.json | wc -l)" -eq 7
           test "$(find benchmarks/profiles -name profile.log | wc -l)" -eq 7
-          find benchmarks/profiles -name profile.log -exec grep -q 'TEST PROF' {} \;
+          for log in benchmarks/profiles/*/profile.log; do grep -q 'TEST PROF' "$log"; done
+          test -n "$(find benchmarks/profiles -name 'test-prof.result.json' -print -quit)"
           ruby -rjson -e 'Dir["benchmarks/profiles/*/rspec.json"].each { |p| s = JSON.parse(File.read(p)).fetch("summary"); abort p unless s["example_count"] > 0 && s["failure_count"] == 0 && s["pending_count"] == 0 }'
           git diff --exit-code -- Gemfile.lock
       - name: Upload profiling reports
