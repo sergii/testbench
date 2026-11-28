@@ -1,0 +1,10 @@
+<h1>Sign in</h1>
+<section class="panel">
+  <%= form_with url: session_path, class: "stack" do |form| %>
+    <%= form.label :email, "Email" %>
+    <%= form.email_field :email, required: true, autocomplete: "username" %>
+    <%= form.label :password, "Password" %>
+    <%= form.password_field :password, required: true, autocomplete: "current-password" %>
+    <%= form.submit "Sign in", class: "button" %>
+  <% end %>
+</section>

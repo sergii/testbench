@@ -14,7 +14,9 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '4.0.10'
-          bundler-cache: true
+          bundler-cache: false
+      - name: Resolve new pinned dependency
+        run: bundle lock
       - name: Validate developer scripts
         run: |
           for script in bin/setup bin/test bin/dev bin/lib/environment.sh; do bash -n "$script"; done
@@ -25,8 +27,8 @@ jobs:
           bin/setup
       - name: Verify development seeds and empty test database
         run: |
-          RAILS_ENV=development bin/rails runner 'abort "Expected exactly three demo companies and deals" unless Company.count == 3 && Deal.count == 3 && Contact.count == 3 && Activity.count == 3'
-          RAILS_ENV=test bin/rails runner 'abort "Test database contains demo data" unless [Company, Contact, Deal, Activity, Task].all? { |model| !model.exists? }'
+          RAILS_ENV=development bin/rails runner 'abort "Expected exactly three demo companies and deals" unless Company.count == 3 && Deal.count == 3 && Contact.count == 3 && Activity.count == 3 && Organization.count == 1 && User.count == 1 && Membership.count == 1'
+          RAILS_ENV=test bin/rails runner 'abort "Test database contains demo data" unless [Company, Contact, Deal, Activity, Task, Organization, User, Membership].all? { |model| !model.exists? }'
       - name: Run non-JavaScript specs
         run: bin/test fast
       - name: Run Selenium RSpec specs

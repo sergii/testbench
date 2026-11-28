@@ -9,7 +9,17 @@
     <%= javascript_importmap_tags %>
   </head>
   <body>
-    <header><%= link_to "TestBench CRM", root_path, class: "brand" %><span class="tag">Baseline lab</span></header>
+    <header><%= link_to "TestBench CRM", root_path, class: "brand" %><span class="tag">Baseline lab</span>
+      <% if current_membership %>
+        <span class="tag"><%= current_organization.name %> / <%= current_user.name %> (<%= current_membership.role %>)</span>
+        <%= form_with url: organization_switch_path, class: "inline" do |form| %>
+          <%= form.label :organization_id, "Organization" %>
+          <%= form.collection_select :organization_id, current_user.organizations.order(:name), :id, :name, selected: current_organization.id %>
+          <%= form.submit "Switch" %>
+        <% end %>
+        <%= button_to "Sign out", session_path, method: :delete %>
+      <% end %>
+    </header>
     <main>
       <% flash.each do |type, message| %>
         <p class="flash <%= type %>" role="status"><%= message %></p>

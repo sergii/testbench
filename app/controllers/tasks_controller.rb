@@ -1,11 +1,11 @@
 class TasksController < ApplicationController
   def new
-    @company = Company.find(params[:company_id])
+    @company = current_organization.companies.find(params[:company_id])
     @task = @company.tasks.build(due_on: Date.current)
   end
 
   def create
-    @company = Company.find(params[:company_id])
+    @company = current_organization.companies.find(params[:company_id])
     @task = @company.tasks.build(params.require(:task).permit(:title, :due_on, :priority))
     if @task.save
       redirect_to @company, status: :see_other, notice: "Task created."
@@ -15,7 +15,7 @@ class TasksController < ApplicationController
   end
 
   def update
-    task = Task.find(params[:id])
+    task = current_organization.tasks.find(params[:id])
     return head :unprocessable_content unless params.dig(:task, :status) == "completed"
 
     task.complete!

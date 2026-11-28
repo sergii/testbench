@@ -17,6 +17,6 @@ class ContactsController < ApplicationController
   private
 
   def set_company
-    @company = Company.find(params[:company_id])
+    @company = current_organization.companies.find(params[:company_id])
   end
 end

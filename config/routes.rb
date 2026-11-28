@@ -1,5 +1,7 @@
 Rails.application.routes.draw do
   root "companies#index"
+  resource :session, only: %i[new create destroy]
+  resource :organization_switch, only: :create
   resources :companies, only: %i[index show new create edit update] do
     resources :contacts, only: %i[new create]
     resources :deals, only: %i[new create]

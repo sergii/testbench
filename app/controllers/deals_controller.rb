@@ -1,11 +1,11 @@
 class DealsController < ApplicationController
   def new
-    @company = Company.find(params[:company_id])
+    @company = current_organization.companies.find(params[:company_id])
     @deal = @company.deals.build
   end
 
   def create
-    @company = Company.find(params[:company_id])
+    @company = current_organization.companies.find(params[:company_id])
     @deal = @company.deals.build(params.require(:deal).permit(:title, :amount_cents, :stage))
     if @deal.save
       redirect_to @company, status: :see_other, notice: "Deal created."
@@ -15,7 +15,7 @@ class DealsController < ApplicationController
   end
 
   def update
-    @deal = Deal.find(params[:id])
+    @deal = current_organization.deals.find(params[:id])
     if @deal.update(params.require(:deal).permit(:stage))
       redirect_to @deal.company, status: :see_other, notice: "Deal updated."
     else
