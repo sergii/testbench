@@ -1,0 +1,35 @@
+<p><%= link_to @company.name, @company %></p>
+<h1>Notes</h1>
+<% if current_membership.can_write? %>
+  <section class="panel">
+    <h2>Write a note</h2>
+    <%= render "shared/errors", record: @note %>
+    <%= form_with model: [@company, @note], class: "stack", multipart: true do |f| %>
+      <%= f.label :body, "Note body" %><%= f.text_area :body, required: true %>
+      <%= label_tag "note_deal_id", "Related deal" %>
+      <%= collection_select :note, :deal_id, @company.deals.order(:title), :id, :title, { include_blank: "Company note", selected: params.dig(:note, :deal_id) }, id: "note_deal_id" %>
+      <%= f.label :document, "Document" %><%= f.file_field :document, accept: ".txt,.pdf,.png,.jpg,.jpeg" %>
+      <%= f.submit "Create note" %>
+    <% end %>
+  </section>
+<% end %>
+<% @notes.each do |note| %>
+  <section class="panel" id="<%= dom_id(note) %>">
+    <p><%= note.user&.name || "Deleted user" %> · <%= note.notable_type %></p>
+    <p><%= note.body %></p>
+    <% if note.document.attached? %>
+      <p><%= link_to "Download #{note.document.filename}", company_note_document_path(@company, note), data: { turbo: false } %></p>
+    <% end %>
+    <% note.comments.each do |comment| %>
+      <article><strong><%= comment.user&.name || "Deleted user" %></strong><p><%= comment.body %></p></article>
+    <% end %>
+    <% if current_membership.can_write? %>
+      <%= form_with url: company_note_comments_path(@company, note), scope: :comment, class: "stack" do |f| %>
+        <%= f.label :body, "Comment", for: "comment_body_#{note.id}" %>
+        <%= f.text_area :body, id: "comment_body_#{note.id}", required: true %>
+        <%= f.submit "Add comment" %>
+      <% end %>
+      <%= button_to "Remove note", company_note_path(@company, note), method: :delete %>
+    <% end %>
+  </section>
+<% end %>
