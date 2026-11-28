@@ -1,9 +1,7 @@
 require "json"
-require "csv"
 require "digest"
 require "fileutils"
 require "open3"
-require "optparse"
 require "rbconfig"
 require "time"
 require "securerandom"
@@ -162,6 +160,7 @@ module Testbench
     end
 
     def write_results(directory, manifest)
+      require "csv"
       File.write(File.join(directory, "result.json"), JSON.pretty_generate(manifest) + "\n")
       CSV.open(File.join(directory, "samples.csv"), "w") do |csv|
         csv << %w[label phase valid wall_seconds child_user_cpu_seconds child_system_cpu_seconds examples failures pending rspec_duration examples_per_second exit_status]
@@ -250,6 +249,7 @@ module Testbench
     end
 
     def main(argv)
+      require "optparse"
       case argv.shift
       when "run" then run(argv)
       when "compare"
