@@ -4,6 +4,7 @@ require "rails_helper"
 RSpec.describe "CRM in headless Chrome", type: :feature, js: true do
   before do
     expect(Capybara.current_driver).to eq(:selenium_chrome_headless)
+    sign_in_browser
   end
 
   it "loads the Importmap entrypoint and submits a Turbo form" do

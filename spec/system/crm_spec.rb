@@ -1,7 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "CRM workflows", type: :system do
-  before { driven_by(:rack_test) }
+  before do
+    driven_by(:rack_test)
+    sign_in_browser
+  end
 
   it "creates a company and its first contact" do
     visit root_path

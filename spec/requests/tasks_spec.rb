@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Tasks" do
+  before { sign_in_request }
+
   let(:company) { create(:company) }
 
   it "renders the task form" do

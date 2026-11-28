@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Companies" do
+  before { sign_in_request }
+
   it "lists companies" do
     company = create(:company)
     get companies_path

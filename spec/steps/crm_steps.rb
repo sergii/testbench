@@ -78,3 +78,19 @@ end
 step "the follow-up task should be completed in the database" do
   expect(@task.reload).to be_completed
 end
+
+step "a CRM member with an organization" do
+  create_tenant(role: :member)
+end
+
+step "I sign in with valid credentials" do
+  sign_in_browser(@membership)
+end
+
+step "I should see my organization name" do
+  expect(page).to have_content(@membership.organization.name)
+end
+
+step "another organization has a company named :name" do |name|
+  create(:company, name: name, organization: create(:organization))
+end

@@ -5,7 +5,7 @@ RSpec.describe PipelineReport do
     create(:deal, amount_cents: 100)
     create(:deal, stage: :proposal, amount_cents: 300)
     create(:deal, :won, amount_cents: 500)
-    expect(described_class.new.summary.open_amount_cents).to eq(400)
+    expect(described_class.new(Deal.all).summary.open_amount_cents).to eq(400)
   end
 
   it "honors a company-scoped query" do
@@ -18,6 +18,6 @@ RSpec.describe PipelineReport do
   it "groups deal counts by stage" do
     create_list(:deal, 3)
     create(:deal, :won)
-    expect(described_class.new.counts).to eq("prospect" => 3, "won" => 1)
+    expect(described_class.new(Deal.all).counts).to eq("prospect" => 3, "won" => 1)
   end
 end

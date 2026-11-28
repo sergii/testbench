@@ -1,5 +1,5 @@
 class PipelineReport
-  def initialize(scope = Deal.all)
+  def initialize(scope)
     @scope = scope
   end
 

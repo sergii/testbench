@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Task workflows in Chrome", type: :feature, js: true do
+  before { sign_in_browser }
+
   it "creates a task and marks it completed" do
     company = create(:company)
     visit company_path(company)
