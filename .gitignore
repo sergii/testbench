@@ -13,3 +13,5 @@
 /benchmarks/profiles/*
 
 /Gemfile.bootsnap.lock
+
+/Gemfile.browser.lock

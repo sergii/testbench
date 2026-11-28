@@ -74,3 +74,5 @@ Ruby runtime experiment: `bin/benchmark-runtime synthetic-db 1000 3`. See [YJIT 
 Runtime tuning: `bin/benchmark-runtime-tuning heap_init fast 100 3`. See [GC, Bootsnap and jemalloc experiments](docs/runtime-tuning.md).
 
 Parallel RSpec scaling: `bin/benchmark-parallel --workload synthetic-db --examples 1000 --runs 3`. See [parallel experiment](docs/parallel-experiment.md).
+
+Compare full CRM browser workloads: `bin/benchmark-browser selenium 3` and `bin/benchmark-browser gherkin 3`. See [Specdrive comparison](docs/specdrive-comparison.md).

@@ -1,9 +1,9 @@
 require "rails_helper"
 
-# Feature specs and Turnip share the same Capybara Selenium driver.
+# Feature specs and Turnip share the selected Capybara JavaScript driver.
 RSpec.describe "CRM in headless Chrome", type: :feature, js: true do
   before do
-    expect(Capybara.current_driver).to eq(:selenium_chrome_headless)
+    expect(Capybara.current_driver).to eq(TestbenchBrowser.selected)
     sign_in_browser
   end
 
