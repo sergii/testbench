@@ -4,6 +4,11 @@ class CompaniesController < ApplicationController
   def index
     @companies = current_organization.companies.order(:name)
     @companies = @companies.in_industry(params[:industry]) if params[:industry].present?
+    @tags = current_organization.tags.order(:name)
+    if params[:tag_id].present?
+      tag = @tags.find(params[:tag_id])
+      @companies = @companies.joins(:company_tags).where(company_tags: { tag_id: tag.id })
+    end
   end
 
   def show

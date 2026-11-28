@@ -1,0 +1,20 @@
+<h1>Edit custom fields</h1>
+<p><%= link_to @company.name, @company %></p>
+<section class="panel">
+  <%= form_with url: company_custom_fields_path(@company), method: :patch, class: "stack" do %>
+    <% @definitions.each do |definition| %>
+      <% field_id = "custom_#{definition.key}" %>
+      <% field_name = "values[#{definition.key}]" %>
+      <% value = @company.custom_fields[definition.key] %>
+      <%= label_tag field_id, definition.label %>
+      <% case definition.field_type; when "text" %>
+        <%= text_field_tag field_name, value, id: field_id %>
+      <% when "integer" %>
+        <%= number_field_tag field_name, value, id: field_id, step: 1 %>
+      <% when "boolean" %>
+        <%= select_tag field_name, options_for_select([["Not set", ""], ["Yes", "true"], ["No", "false"]], value.to_s), id: field_id %>
+      <% end %>
+    <% end %>
+    <%= submit_tag "Save custom fields" %>
+  <% end %>
+</section>

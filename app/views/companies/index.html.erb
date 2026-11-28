@@ -2,6 +2,8 @@
 <%= form_with url: companies_path, method: :get, class: "filter" do |f| %>
   <%= f.label :industry, "Industry" %>
   <%= f.text_field :industry, value: params[:industry], placeholder: "Technology" %>
+  <%= f.label :tag_id, "Tag" %>
+  <%= f.collection_select :tag_id, @tags, :id, :name, { include_blank: "All tags", selected: params[:tag_id] } %>
   <%= f.submit "Filter" %>
 <% end %>
 <section class="panel">
@@ -15,3 +17,5 @@
   </table>
   <% if @companies.empty? %><p class="empty">No companies found.</p><% end %>
 </section>
+
+<p><%= link_to "Custom field settings", custom_field_definitions_path %></p>

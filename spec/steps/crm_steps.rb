@@ -94,3 +94,16 @@ end
 step "another organization has a company named :name" do |name|
   create(:company, name: name, organization: create(:organization))
 end
+
+step "a customer account ready for classification" do
+  @company = create(:company)
+end
+
+step "I add the tag :name" do |name|
+  fill_in "Tag name", with: name
+  click_button "Add tag"
+end
+
+step "the account should have the tag :name" do |name|
+  expect(@company.tags.reload.pluck(:name)).to include(name)
+end
