@@ -72,14 +72,17 @@ module Testbench
         "yjit_enabled" => defined?(RubyVM::YJIT) ? RubyVM::YJIT.enabled? : nil,
         "gc_flags" => ENV.select { |key, _| key.start_with?("RUBY_GC_") },
         "os" => capture("uname", "-srm"),
-        "cpu" => capture("sysctl", "-n", "machdep.cpu.brand_string") || capture("lscpu"),
+        "cpu" => capture("sysctl", "-n", "machdep.cpu.brand_string") || capture("grep", "-m1", "model name", "/proc/cpuinfo") || capture("uname", "-m"),
         "logical_cpus" => capture("getconf", "_NPROCESSORS_ONLN"),
         "host_memory" => capture("sysctl", "-n", "hw.memsize") || capture("grep", "MemTotal", "/proc/meminfo"),
         "docker" => capture("docker", "version", "--format", "{{.Server.Version}}"),
         "docker_resources" => capture("docker", "info", "--format", "{{.NCPU}} CPUs, {{.MemTotal}} bytes"),
         "postgres_image" => docker_id && !docker_id.empty? ? capture("docker", "inspect", "--format", "{{.Image}}", docker_id) : nil,
         "postgres_storage" => docker_id && !docker_id.empty? ? capture("docker", "inspect", "--format", "{{range .Mounts}}{{.Type}}:{{.Destination}};{{end}} tmpfs={{json .HostConfig.Tmpfs}}", docker_id) : nil,
+        "postgres_data_filesystem" => capture("docker", "compose", "exec", "-T", "postgres", "sh", "-c", 'stat -f -c %T "$PGDATA"'),
         "postgres" => pg ? JSON.parse(pg) : nil,
+        "db_port" => ENV.fetch("TESTBENCH_DB_PORT", "55432"),
+        "experiment_compose_sha256" => ENV["COMPOSE_FILE"] && File.file?(ENV["COMPOSE_FILE"]) ? Digest::SHA256.file(ENV["COMPOSE_FILE"]).hexdigest : nil,
         "browser" => browser,
         "lock_sha256" => file_digest("Gemfile.lock"),
         "schema_sha256" => file_digest("db/schema.rb"),
@@ -190,6 +193,7 @@ module Testbench
       parser = OptionParser.new do |o|
         o.banner = "Usage: bin/benchmark run [options]"
         o.on("--profile NAME") { |v| options[:profile] = v }
+        o.on("--run-id NAME") { |v| options[:run_id] = v }
         o.on("--workload NAME", WORKLOADS) { |v| options[:workload] = v }
         o.on("--examples N", Integer) { |v| options[:examples] = v }
         o.on("--runs N", Integer) { |v| options[:runs] = v }
@@ -210,8 +214,12 @@ module Testbench
       end
       metadata = environment
       raise Error, "PostgreSQL not available. Run bin/setup first." if !%w[unit synthetic-unit].include?(options[:workload]) && metadata["postgres"].nil?
-      directory = File.join(ROOT, "benchmarks/results", "#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{options[:profile]}-#{SecureRandom.hex(3)}")
-      FileUtils.mkdir_p(directory)
+      run_id = options[:run_id] || "#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{options[:profile]}-#{SecureRandom.hex(3)}"
+      raise Error, "Invalid run ID" unless run_id.match?(/\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}\z/)
+      base = File.join(ROOT, "benchmarks/results")
+      FileUtils.mkdir_p(base)
+      directory = File.join(base, run_id)
+      Dir.mkdir(directory)
       manifest = { "format_version" => 1, "created_at" => Time.now.utc.iso8601,
         "options" => options.transform_keys(&:to_s), "workload_sha256" => workload_digest,
         "environment" => metadata, "samples" => [], "status" => "running" }

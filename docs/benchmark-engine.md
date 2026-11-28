@@ -30,3 +30,5 @@ TESTBENCH_EXAMPLES=100 bin/test synthetic-requests
 ```
 
 The result validates the requested count and hashes the sorted RSpec example identities, rejecting inconsistent runs and comparisons with different scales. CI runs 100 examples per synthetic workload as smoke and repeated unmodified PostgreSQL baselines at limited sizes. CI results are runner-specific, not the user's workstation baseline. Do not multiply a timing by ten to infer larger scales. Real 10,000-example runs are opt-in and not yet verified in CI. Synthetic browser scaling is deferred; existing Selenium and Turnip profiles are unchanged.
+
+Use [the storage experiment](storage-experiment.md) for controlled disk/tmpfs comparisons. The `--run-id` option provides a unique result directory name and refuses to overwrite an existing directory.
