@@ -47,7 +47,7 @@ export TESTBENCH_DB_HOST=127.0.0.1 TESTBENCH_DB_PORT=55433 TESTBENCH_DB_USER=tes
 export TESTBENCH_EXPERIMENT_DB=1 RAILS_ENV=test
 export COMPOSE_DISABLE_ENV_FILE=1
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME
-experiment="storage-${setting:-tmpfs}-$(date -u +%Y%m%dT%H%M%S)-$"
+experiment="storage-${setting:-tmpfs}-$(date -u +%Y%m%dT%H%M%S)-$$"
 base="$PWD/benchmarks/results"
 mkdir -p "$base"
 active=0
