@@ -4,4 +4,5 @@ cd "$(dirname "$0")/.."
 source bin/lib/environment.sh
 required_ruby="$(tr -d '[:space:]' < .ruby-version)"
 activate_ruby || die "Run bin/setup first."
+if [ "${1:-}" = run ]; then guard_local_database; fi
 exec ruby lib/testbench/benchmark.rb "$@"

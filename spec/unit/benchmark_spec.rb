@@ -31,4 +31,15 @@ RSpec.describe Testbench::Benchmark do
   it "rejects changed test fingerprints" do
     expect { described_class.compare(result, result.merge("workload_sha256" => "changed")) }.to raise_error(described_class::Error)
   end
+  it "rejects changed example identities even when counts match" do
+    expect { described_class.compare(result.merge("example_ids_sha256" => "a"), result.merge("example_ids_sha256" => "b")) }.to raise_error(described_class::Error)
+  end
+
+  it "rejects different synthetic scales" do
+    first = result
+    second = result
+    first["options"]["examples"] = 100
+    second["options"]["examples"] = 1000
+    expect { described_class.compare(first, second) }.to raise_error(described_class::Error)
+  end
 end

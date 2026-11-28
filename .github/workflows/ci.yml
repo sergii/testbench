@@ -36,6 +36,16 @@ jobs:
         run: bin/test gherkin
       - name: Benchmark runner smoke
         run: bin/benchmark run --profile ci-smoke --workload unit --warmup 1 --runs 2 --timeout 120
+      - name: Synthetic workload smoke
+        run: |
+          for workload in synthetic-unit synthetic-db synthetic-factories synthetic-requests; do
+            bin/benchmark run --profile ci-smoke --workload "$workload" --examples 100 --warmup 0 --runs 1 --timeout 180
+          done
+      - name: Repeat unmodified PostgreSQL baseline (CI)
+        run: |
+          bin/benchmark run --profile ci-baseline --workload fast --warmup 1 --runs 3 --timeout 180
+          bin/benchmark run --profile ci-baseline --workload synthetic-db --examples 1000 --warmup 1 --runs 3 --timeout 300
+          bin/benchmark run --profile ci-baseline --workload synthetic-factories --examples 100 --warmup 1 --runs 3 --timeout 300
       - name: Upload benchmark reports
         if: always()
         uses: actions/upload-artifact@v4
