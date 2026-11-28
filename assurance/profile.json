@@ -1,0 +1,104 @@
+{
+  "catalog": [
+    {
+      "id": "01-ra",
+      "label": "01 Requirements Assurance / Specification inventory",
+      "mode": "partial"
+    },
+    {
+      "id": "02-aa",
+      "label": "02 Architecture Assurance / Zeitwerk",
+      "mode": "check"
+    },
+    {
+      "id": "03-ca",
+      "label": "03 Code Assurance / Ruby and shell syntax",
+      "mode": "check"
+    },
+    {
+      "id": "04-bv-gherkin",
+      "label": "04 Software Verification / BV - Turnip features",
+      "mode": "check"
+    },
+    {
+      "id": "04-bv-browser",
+      "label": "04 Software Verification / BV - Selenium system specs",
+      "mode": "check"
+    },
+    {
+      "id": "04-iv",
+      "label": "04 Software Verification / IV - RSpec fast",
+      "mode": "check"
+    },
+    {
+      "id": "05-sa",
+      "label": "05 Supply Chain Assurance / Locked dependencies",
+      "mode": "partial"
+    }
+  ],
+  "commands": {
+    "01-ra": {
+      "argv": [
+        "bash",
+        "script/csa_check.sh",
+        "01-ra"
+      ],
+      "ruby": false,
+      "timeout": 30
+    },
+    "02-aa": {
+      "argv": [
+        "bash",
+        "script/csa_check.sh",
+        "02-aa"
+      ],
+      "ruby": true,
+      "timeout": 300
+    },
+    "03-ca": {
+      "argv": [
+        "bash",
+        "script/csa_check.sh",
+        "03-ca"
+      ],
+      "ruby": true,
+      "timeout": 60
+    },
+    "04-bv-gherkin": {
+      "argv": [
+        "bash",
+        "script/csa_check.sh",
+        "04-bv-gherkin"
+      ],
+      "ruby": true,
+      "timeout": 600
+    },
+    "04-bv-browser": {
+      "argv": [
+        "bash",
+        "script/csa_check.sh",
+        "04-bv-browser"
+      ],
+      "ruby": true,
+      "timeout": 600
+    },
+    "04-iv": {
+      "argv": [
+        "bash",
+        "script/csa_check.sh",
+        "04-iv"
+      ],
+      "ruby": true,
+      "timeout": 600
+    },
+    "05-sa": {
+      "argv": [
+        "bash",
+        "script/csa_check.sh",
+        "05-sa"
+      ],
+      "ruby": true,
+      "timeout": 60
+    }
+  }
+}
