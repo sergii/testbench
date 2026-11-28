@@ -1,0 +1,33 @@
+name: PostgreSQL tuning experiment
+on:
+  pull_request:
+    paths:
+      - 'compose.benchmark.tuned.yml'
+      - 'bin/benchmark-storage'
+      - 'lib/testbench/tuning_comparison.rb'
+      - '.github/workflows/tuning-experiment.yml'
+  workflow_dispatch:
+
+jobs:
+  single-setting:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        setting: [fsync, synchronous_commit, full_page_writes, shared_buffers]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Paired tuning experiment
+        run: bin/benchmark-storage --setting ${{ matrix.setting }} synthetic-db 1000 3
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tuning-${{ matrix.setting }}
+          path: benchmarks/results/
+          if-no-files-found: ignore

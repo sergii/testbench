@@ -6,8 +6,24 @@ source bin/lib/environment.sh
 usage() {
   printf 'Usage: bin/benchmark-storage [synthetic-db|synthetic-factories|synthetic-requests|fast] [examples] [runs]\n'
   printf 'Default: synthetic-db 1000 3. Runs disk/tmpfs/tmpfs/disk with one warmup per block.\n'
+  printf 'Tuning: bin/benchmark-storage --setting fsync|synchronous_commit|full_page_writes|shared_buffers [workload] [examples] [runs]\n'
 }
 case "${1:-}" in --help|-h) usage; exit 0 ;; esac
+setting=""
+if [ "${1:-}" = --setting ]; then
+  [ "$#" -ge 2 ] || die "Specify a setting."
+  setting="$2"
+  shift 2
+  case "$setting" in
+    fsync|synchronous_commit|full_page_writes) value=off ;;
+    shared_buffers) value=256MB ;;
+    *) die "Unsupported tuning setting." ;;
+  esac
+  export TESTBENCH_PG_SETTING="$setting" TESTBENCH_PG_VALUE="$value"
+  if [ "$value" = off ]; then
+    printf 'WARNING: reduced crash durability; disposable benchmark database only.\n' >&2
+  fi
+fi
 [ "$#" -le 3 ] || die "Too many arguments."
 workload="${1:-synthetic-db}"
 examples="${2:-1000}"
@@ -31,7 +47,7 @@ export TESTBENCH_DB_HOST=127.0.0.1 TESTBENCH_DB_PORT=55433 TESTBENCH_DB_USER=tes
 export TESTBENCH_EXPERIMENT_DB=1 RAILS_ENV=test
 export COMPOSE_DISABLE_ENV_FILE=1
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME
-experiment="storage-$(date -u +%Y%m%dT%H%M%S)-$$"
+experiment="storage-${setting:-tmpfs}-$(date -u +%Y%m%dT%H%M%S)-$$"
 base="$PWD/benchmarks/results"
 mkdir -p "$base"
 active=0
@@ -58,8 +74,8 @@ run_block() {
   filesystem="$(docker compose exec -T postgres sh -c 'stat -f -c %T "$PGDATA"')"
   case "$mode:$filesystem" in
     tmpfs:tmpfs) ;;
-    disk:tmpfs) die "Disk block is unexpectedly on tmpfs." ;;
-    disk:*) ;;
+    disk:tmpfs|tuned:tmpfs) die "Disk block is unexpectedly on tmpfs." ;;
+    disk:*|tuned:*) ;;
     *) die "Expected tmpfs, found $filesystem." ;;
   esac
   args=(run --profile "$mode" --run-id "$experiment-$block-$mode" --workload "$workload" --warmup 1 --runs "$runs" --timeout 1800)
@@ -67,10 +83,17 @@ run_block() {
   bin/benchmark "${args[@]}"
   cleanup
 }
+candidate=tmpfs
+if [ -n "$setting" ]; then candidate=tuned; fi
 run_block disk 1
-run_block tmpfs 2
-run_block tmpfs 3
+run_block "$candidate" 2
+run_block "$candidate" 3
 run_block disk 4
-ruby lib/testbench/storage_comparison.rb "$base/$experiment-1-disk/result.json" "$base/$experiment-2-tmpfs/result.json" | tee "$base/$experiment-pair-1.json"
-ruby lib/testbench/storage_comparison.rb "$base/$experiment-4-disk/result.json" "$base/$experiment-3-tmpfs/result.json" | tee "$base/$experiment-pair-2.json"
+if [ -n "$setting" ]; then
+  comparator=(ruby lib/testbench/tuning_comparison.rb "$setting")
+else
+  comparator=(ruby lib/testbench/storage_comparison.rb)
+fi
+"${comparator[@]}" "$base/$experiment-1-disk/result.json" "$base/$experiment-2-$candidate/result.json" | tee "$base/$experiment-pair-1.json"
+"${comparator[@]}" "$base/$experiment-4-disk/result.json" "$base/$experiment-3-$candidate/result.json" | tee "$base/$experiment-pair-2.json"
 printf '\nExperiment: %s\nRaw samples and both paired comparisons: %s\n' "$experiment" "$base"
