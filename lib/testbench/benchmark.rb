@@ -183,6 +183,11 @@ module Testbench
         summary.fetch("errors_outside_of_examples_count", 0) == 0
       unless result["valid"]
         warn "Invalid sample #{label}: #{summary.inspect}; exit=#{result['exit_status']}"
+        report.fetch("examples", []).reject { |example| example["status"] == "passed" }.each do |example|
+          exception = example.fetch("exception", {})
+          warn "#{example['id']} #{example['status']}: #{exception['class']}: #{exception['message'].to_s[0, 4000]}"
+          warn Array(exception["backtrace"]).first(8).join("\n")
+        end
         warn File.readlines(log_path).last(40).join
       end
       if options[:examples] && summary["example_count"] != options[:examples]
