@@ -1,0 +1,45 @@
+name: Selenium versus Specdrive
+on:
+  pull_request:
+    paths:
+      - 'Gemfile.browser'
+      - 'bin/benchmark-browser'
+      - 'spec/support/browser_driver.rb'
+      - 'lib/testbench/browser_comparison.rb'
+      - '.github/workflows/browser-experiment.yml'
+  workflow_dispatch:
+jobs:
+  comparison:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [selenium, gherkin]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Prepare baseline
+        run: |
+          bash -n bin/benchmark-browser
+          bin/setup
+      - name: Compare complete browser workloads
+        run: bin/benchmark-browser ${{ matrix.workload }} 3
+      - name: Verify application lock
+        run: git diff --exit-code -- Gemfile.lock
+      - name: Upload raw reports and incompatibilities
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-${{ matrix.workload }}
+          path: benchmarks/results/
+          if-no-files-found: ignore
+      - name: Stop disposable CI database
+        if: always()
+        run: docker compose down -v

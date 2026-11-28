@@ -169,6 +169,9 @@ module Testbench
         env["TESTBENCH_BOOTSNAP"] = nil
         env["TESTBENCH_BOOTSNAP_CACHE"] = nil
       end
+      browser_report = File.join(directory, "#{label}.browser.jsonl")
+      env["TESTBENCH_BROWSER_DRIVER"] = options[:browser_driver]
+      env["TESTBENCH_BROWSER_REPORT"] = options[:browser_driver] ? browser_report : nil
       result = execute(command, log_path: log_path, timeout: options[:timeout], env: env)
       report = File.file?(report_path) ? JSON.parse(File.read(report_path)) : {}
       summary = report.fetch("summary", {})
@@ -179,6 +182,11 @@ module Testbench
         summary.fetch("errors_outside_of_examples_count", 0) == 0
       unless result["valid"]
         warn "Invalid sample #{label}: #{summary.inspect}; exit=#{result['exit_status']}"
+        report.fetch("examples", []).reject { |example| example["status"] == "passed" }.each do |example|
+          exception = example.fetch("exception", {})
+          warn "#{example['id']} #{example['status']}: #{exception['class']}: #{exception['message'].to_s[0, 4000]}"
+          warn Array(exception["backtrace"]).first(8).join("\n")
+        end
         warn File.readlines(log_path).last(40).join
       end
       if options[:examples] && summary["example_count"] != options[:examples]
@@ -199,6 +207,15 @@ module Testbench
       if options[:tuning] && !RuntimeTuning.evidence_valid?(options[:tuning], options[:tuning_arm], result.dig("runtime", "tuning_evidence"), jemalloc_path: options[:jemalloc_path])
         result["valid"] = false
         warn "Missing or inconsistent tuning evidence in #{label}"
+      end
+      if options[:browser_driver]
+        require_relative "browser_comparison"
+        evidence = File.file?(browser_report) ? File.readlines(browser_report).map { |line| JSON.parse(line) } : []
+        result["browser_evidence_valid"] = BrowserComparison.valid_evidence?(options[:browser_driver], report.fetch("examples", []), evidence) &&
+          summary["example_count"] == BrowserComparison::EXPECTED.fetch(options[:workload])
+        result["browser_report"] = File.basename(browser_report)
+        result["valid"] &&= result["browser_evidence_valid"]
+        warn "Browser evidence or full suite count mismatch in #{label}" unless result["browser_evidence_valid"]
       end
       result["example_ids_sha256"] = Digest::SHA256.hexdigest(JSON.generate(report.fetch("examples", []).map { |example| example.fetch("id") }.sort)) if result["valid"]
       result["examples_per_second"] = summary["example_count"] / result["wall_seconds"] if result["valid"]
@@ -235,6 +252,7 @@ module Testbench
         o.on("--tuning-arm NAME", RuntimeTuning::ARMS) { |v| options[:tuning_arm] = v }
         o.on("--jemalloc-path PATH") { |v| options[:jemalloc_path] = v }
         o.on("--yjit MODE", %w[on off]) { |v| options[:yjit] = v }
+        o.on("--browser-driver NAME", %w[selenium specdrive]) { |v| options[:browser_driver] = v }
         o.on("--examples N", Integer) { |v| options[:examples] = v }
         o.on("--runs N", Integer) { |v| options[:runs] = v }
         o.on("--warmup N", Integer) { |v| options[:warmup] = v }
@@ -287,7 +305,22 @@ module Testbench
       elsif options[:tuning_arm] || options[:jemalloc_path] || bootsnap_bundle
         raise Error, "Tuning options and Bootsnap bundle require --tuning"
       end
+      browser_bundle = File.basename(ENV.fetch("BUNDLE_GEMFILE", "Gemfile")) == "Gemfile.browser"
+      if options[:browser_driver]
+        raise Error, "Browser comparison requires matched bundle and full browser workload" unless browser_bundle && %w[selenium gherkin].include?(options[:workload])
+        raise Error, "Browser comparison does not mix other tuning modes" if options[:yjit] || options[:tuning]
+        raise Error, "Unset Specdrive overrides" if ENV.keys.any? { |key| key.start_with?("DOMSTRIDE_", "SPECDRIVE_") }
+      elsif browser_bundle
+        raise Error, "Browser bundle requires --browser-driver"
+      end
       metadata = environment
+      if options[:browser_driver]
+        metadata["browser_driver"] = options[:browser_driver]
+        metadata["browser_lock_sha256"] = file_digest("Gemfile.browser.lock")
+        metadata["specdrive_commit"] = File.read(File.join(ROOT, "Gemfile.browser.lock"))[/^  revision: ([a-f0-9]{40})$/, 1]
+        metadata["node_version"] = capture("node", "--version")
+        metadata["npm_version"] = capture("npm", "--version")
+      end
       if options[:tuning]
         metadata["tuning"] = options[:tuning]
         metadata["tuning_arm"] = options[:tuning_arm]

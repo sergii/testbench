@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+case "${1:-}" in --help|-h) printf 'Usage: bin/benchmark-browser [selenium|gherkin] [runs]\n'; exit 0 ;; esac
+[ "$#" -le 2 ] || die "Too many arguments."
+workload="${1:-selenium}"
+runs="${2:-3}"
+case "$workload" in selenium|gherkin) ;; *) die "Unsupported workload." ;; esac
+[ -z "${BUNDLE_GEMFILE+x}" ] && [ -z "${RUBYOPT+x}" ] && [ -z "${RUBY_YJIT_ENABLE+x}" ] || die "Unset runtime overrides."
+if env | grep -E '^(DOMSTRIDE_|SPECDRIVE_|RUBY_GC_)' >/dev/null; then die "Unset engine and GC overrides."; fi
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+activate_ruby || die "Run bin/setup first."
+guard_local_database
+[ "${TESTBENCH_DB_PORT:-55432}" = 55432 ] || die "Use the ordinary baseline database."
+[ -z "${COMPOSE_FILE:-}" ] && [ -z "${COMPOSE_PROJECT_NAME:-}" ] || die "Unset Compose overrides."
+has node && has npm || die "Node 22 and npm required."
+node -e 'if (Number(process.versions.node.split(".")[0]) !== 22) process.exit(1)' || die "Use Node 22."
+export BUNDLE_GEMFILE="$PWD/Gemfile.browser"
+cp Gemfile.lock Gemfile.browser.lock
+BUNDLE_FROZEN=false bundle install
+ruby -rbundler -e '
+  a,b = ARGV.map { |p| Bundler::LockfileParser.new(Bundler.read_file(p)).specs.map { |s| [s.name,s.version.to_s,s.platform.to_s] } }
+  abort "Baseline dependencies changed" unless (a-b).empty? && (b-a).map(&:first).uniq == ["specdrive"]
+' Gemfile.lock Gemfile.browser.lock
+export BUNDLE_FROZEN=true
+bundle exec specdrive setup
+bundle exec specdrive doctor
+experiment="browser-$workload-$(date -u +%Y%m%dT%H%M%S)-$$"
+base="$PWD/benchmarks/results"
+mkdir -p "$base"
+cp Gemfile.browser.lock "$base/$experiment-dependencies.lock"
+block() {
+  bin/benchmark run --profile "$1" --run-id "$experiment-$2-$1" --workload "$workload" --browser-driver "$1" \
+    --runs "$runs" --warmup 1 --timeout 600
+}
+# Full-suite compatibility is a gate; do not report partial runs as speedups.
+block selenium 1
+block specdrive 2
+block specdrive 3
+block selenium 4
+ruby lib/testbench/browser_comparison.rb "$base/$experiment-1-selenium/result.json" "$base/$experiment-2-specdrive/result.json" | tee "$base/$experiment-pair-1.json"
+ruby lib/testbench/browser_comparison.rb "$base/$experiment-4-selenium/result.json" "$base/$experiment-3-specdrive/result.json" | tee "$base/$experiment-pair-2.json"
