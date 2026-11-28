@@ -34,6 +34,9 @@ ActiveRecord::Migration.maintain_test_schema!
 RSpec.configure do |config|
   config.before(:suite) do
     connection = ActiveRecord::Base.connection
+    if ENV["TESTBENCH_PARALLEL_DB"] && connection.select_value("SELECT current_database()") != ENV["TESTBENCH_PARALLEL_DB"]
+      raise "Parallel worker connected to the wrong database"
+    end
     tables = connection.tables - %w[schema_migrations ar_internal_metadata]
     dirty_tables = tables.select do |table|
       connection.select_value("SELECT EXISTS (SELECT 1 FROM #{connection.quote_table_name(table)})")

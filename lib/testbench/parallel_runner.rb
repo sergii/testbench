@@ -134,6 +134,30 @@ module Testbench
       ids
     end
 
+    def verify_empty_databases!
+      sql = <<~SQL
+        DO $
+        DECLARE
+          entry record;
+          occupied boolean;
+        BEGIN
+          FOR entry IN SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+            AND tablename NOT IN ('schema_migrations', 'ar_internal_metadata')
+          LOOP
+            EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I)', entry.tablename) INTO occupied;
+            IF occupied THEN
+              RAISE EXCEPTION 'Persistent records in %', entry.tablename;
+            END IF;
+          END LOOP;
+        END $;
+      SQL
+      (1..16).each do |worker|
+        output, status = Open3.capture2e("docker", "compose", "exec", "-T", "postgres", "psql",
+          "-v", "ON_ERROR_STOP=1", "-U", "testbench", "-d", "testbench_parallel_#{worker}", "-c", sql, chdir: Benchmark::ROOT)
+        raise Benchmark::Error, "Worker database #{worker} final check failed: #{output}" unless status.success?
+      end
+    end
+
     def main(argv)
       require "optparse"
       options = { workload: "synthetic-db", examples: 1000, runs: 3, seed: 12345, timeout: 600, workers: COUNTS }
@@ -187,6 +211,8 @@ module Testbench
         row["speedup"] = baseline / row.dig("metrics", "wall_seconds", "median")
         row["efficiency"] = row["speedup"] / row["worker_count"]
       end
+      verify_empty_databases!
+      result["empty_worker_databases_verified"] = true
       result["status"] = "passed"
       save.call
       puts JSON.pretty_generate(result["summary"])

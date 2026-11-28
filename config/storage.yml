@@ -1,6 +1,6 @@
 test:
   service: Disk
-  root: <%= Rails.root.join("tmp/storage", ENV.fetch("TESTBENCH_PARALLEL_DB", "default")) %>
+  root: <%= ENV["TESTBENCH_PARALLEL_DB"] ? Rails.root.join("tmp/storage", ENV.fetch("COMPOSE_PROJECT_NAME"), ENV.fetch("TESTBENCH_PARALLEL_DB")) : Rails.root.join("tmp/storage") %>
 local:
   service: Disk
   root: <%= Rails.root.join("storage") %>

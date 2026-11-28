@@ -25,6 +25,3 @@ for i in $(seq 1 16); do
   docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U testbench -d postgres -c "CREATE DATABASE testbench_parallel_$i TEMPLATE testbench_test"
 done
 ruby lib/testbench/parallel_runner.rb "$@"
-for i in $(seq 1 16); do
-  TESTBENCH_PARALLEL_DB="testbench_parallel_$i" bundle exec ruby bin/rails runner 'c = ActiveRecord::Base.connection; dirty = (c.tables - %w[schema_migrations ar_internal_metadata]).select { |t| c.select_value("SELECT EXISTS (SELECT 1 FROM #{c.quote_table_name(t)})") }; abort "Persistent records: #{dirty.join(", ")}" unless dirty.empty?'
-done
