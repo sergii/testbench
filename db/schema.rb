@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_000002) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_28_000003) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -30,8 +30,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000002) do
     t.jsonb "metadata", default: {}, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "organization_id", null: false
     t.index ["metadata"], name: "index_companies_on_metadata", using: :gin
     t.index ["name"], name: "index_companies_on_name"
+    t.index ["organization_id", "name"], name: "index_companies_on_organization_id_and_name"
+    t.index ["organization_id"], name: "index_companies_on_organization_id"
   end
 
   create_table "contacts", force: :cascade do |t|
@@ -55,7 +58,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000002) do
     t.index ["company_id", "stage"], name: "index_deals_on_company_id_and_stage"
     t.index ["company_id"], name: "index_deals_on_company_id"
     t.check_constraint "amount_cents >= 0", name: "deals_nonnegative_amount"
-    t.check_constraint "stage::text = ANY (ARRAY['prospect'::character varying, 'qualified'::character varying, 'proposal'::character varying, 'won'::character varying, 'lost'::character varying]::text[])", name: "deals_valid_stage"
+    t.check_constraint "stage::text = ANY (ARRAY['prospect'::character varying::text, 'qualified'::character varying::text, 'proposal'::character varying::text, 'won'::character varying::text, 'lost'::character varying::text])", name: "deals_valid_stage"
+  end
+
+  create_table "memberships", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "user_id", null: false
+    t.string "role", default: "member", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["organization_id", "user_id"], name: "index_memberships_on_organization_id_and_user_id", unique: true
+    t.index ["organization_id"], name: "index_memberships_on_organization_id"
+    t.index ["user_id"], name: "index_memberships_on_user_id"
+    t.check_constraint "role::text = ANY (ARRAY['owner'::character varying, 'member'::character varying, 'viewer'::character varying]::text[])", name: "memberships_valid_role"
+  end
+
+  create_table "organizations", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "slug", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["slug"], name: "index_organizations_on_slug", unique: true
   end
 
   create_table "tasks", force: :cascade do |t|
@@ -70,12 +93,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000002) do
     t.index ["company_id", "status", "due_on"], name: "index_tasks_on_company_id_and_status_and_due_on"
     t.index ["company_id"], name: "index_tasks_on_company_id"
     t.check_constraint "(status::text = 'completed'::text) = (completed_at IS NOT NULL)", name: "tasks_completion_consistency"
-    t.check_constraint "priority::text = ANY (ARRAY['low'::character varying, 'normal'::character varying, 'high'::character varying]::text[])", name: "tasks_valid_priority"
-    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'completed'::character varying]::text[])", name: "tasks_valid_status"
+    t.check_constraint "priority::text = ANY (ARRAY['low'::character varying::text, 'normal'::character varying::text, 'high'::character varying::text])", name: "tasks_valid_priority"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying::text, 'completed'::character varying::text])", name: "tasks_valid_status"
+  end
+
+  create_table "users", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "email", null: false
+    t.string "password_digest", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["email"], name: "index_users_on_email", unique: true
   end
 
   add_foreign_key "activities", "companies"
+  add_foreign_key "companies", "organizations"
   add_foreign_key "contacts", "companies"
   add_foreign_key "deals", "companies"
+  add_foreign_key "memberships", "organizations"
+  add_foreign_key "memberships", "users"
   add_foreign_key "tasks", "companies"
 end

@@ -4,4 +4,4 @@ Organizations own companies, and contacts, deals, activities and tasks inherit o
 
 Development credentials are synthetic and seeded only in development. Passwords use Rails has_secure_password and bcrypt. Sessions are reset on login/logout. Test password hashing uses minimum cost, and authenticated test groups log in through the real request or browser. This is a benchmark fixture, not a complete production identity system (no registration, MFA, recovery or invitations). Viewers cannot mutate CRM records; owner and member currently share CRM write permissions.
 
-Existing companies are backfilled to the demo organization on migration. No existing data is deleted. The schema and lockfile must be regenerated and verified through CI before merging. PostgreSQL settings remain unchanged.
+Existing companies are backfilled to the demo organization on migration. No existing data is deleted. The schema and lockfile are generated from CI and committed before merging. PostgreSQL settings remain unchanged.
