@@ -5,7 +5,7 @@ source bin/lib/environment.sh
 
 usage() {
   cat <<'HELP'
-Usage: bin/test [all|unit|models|requests|queries|services|jobs|rack|selenium|gherkin|fast] [RSpec arguments]
+Usage: bin/test [all|unit|models|requests|queries|services|jobs|rack|selenium|gherkin|fast|synthetic-unit|synthetic-db|synthetic-factories|synthetic-requests] [RSpec arguments]
        bin/test [RSpec path or options]
 
   all       Entire suite (default), including Selenium and Turnip
@@ -19,6 +19,12 @@ Usage: bin/test [all|unit|models|requests|queries|services|jobs|rack|selenium|gh
   selenium  Native RSpec Selenium headless Chrome specs
   gherkin   Turnip Gherkin features (Selenium)
   fast      All tests without JavaScript
+  synthetic-unit       Repeated pure Ruby examples
+  synthetic-db         Repeated PostgreSQL record operations
+  synthetic-factories  Repeated FactoryBot association graphs
+  synthetic-requests   Repeated authenticated HTTP requests
+
+Synthetic workloads use TESTBENCH_EXAMPLES (default 100, maximum 10000).
 
 Default seed: 12345 (override with --seed or TESTBENCH_SEED).
 Run bin/setup first. Setup and database preparation are not timed by this script.
@@ -46,6 +52,10 @@ case "${1:-}" in
   selenium) shift; set -- spec/system --tag js "$@" ;;
   gherkin) shift; set -- spec/features "$@" ;;
   fast) shift; set -- --tag '~js' "$@" ;;
+  synthetic-unit) shift; set -- benchmarks/workloads/unit_spec.rb "$@" ;;
+  synthetic-db) shift; set -- benchmarks/workloads/database_spec.rb "$@" ;;
+  synthetic-factories) shift; set -- benchmarks/workloads/factories_spec.rb "$@" ;;
+  synthetic-requests) shift; set -- benchmarks/workloads/requests_spec.rb "$@" ;;
 esac
 
 export RAILS_ENV=test

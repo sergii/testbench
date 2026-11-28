@@ -9,7 +9,8 @@ require "securerandom"
 module Testbench
   module Benchmark
     ROOT = File.expand_path("../..", __dir__)
-    WORKLOADS = %w[all fast unit models requests queries services jobs rack selenium gherkin].freeze
+    SYNTHETIC_WORKLOADS = %w[synthetic-unit synthetic-db synthetic-factories synthetic-requests].freeze
+    WORKLOADS = (%w[all fast unit models requests queries services jobs rack selenium gherkin] + SYNTHETIC_WORKLOADS).freeze
     class Error < StandardError; end
 
     module_function
@@ -47,7 +48,8 @@ module Testbench
 
     def workload_digest
       files = Dir.glob("spec/**/*", base: ROOT).select { |path| File.file?(File.join(ROOT, path)) }
-      files << ".rspec"
+      files.concat(Dir.glob("benchmarks/workloads/**/*", base: ROOT).select { |path| File.file?(File.join(ROOT, path)) })
+      files.concat(%w[.rspec bin/test])
       digest = Digest::SHA256.new
       files.sort.each { |path| digest.update(path + "\0" + file_digest(path) + "\0") }
       digest.hexdigest
@@ -103,14 +105,14 @@ module Testbench
       nil
     end
 
-    def execute(command, log_path:, timeout:)
+    def execute(command, log_path:, timeout:, env: {})
       start = monotonic
       before = Process.times
       pid = nil
       status = nil
       timed_out = false
       File.open(log_path, "w") do |log|
-        pid = Process.spawn(*command, chdir: ROOT, out: log, err: [:child, :out], pgroup: true)
+        pid = Process.spawn(env, *command, chdir: ROOT, out: log, err: [:child, :out], pgroup: true)
         loop do
           result = Process.waitpid2(pid, Process::WNOHANG)
           if result
@@ -145,7 +147,8 @@ module Testbench
       report_path = File.join(directory, "#{label}.rspec.json")
       log_path = File.join(directory, "#{label}.log")
       command = ["bin/test", options[:workload], "--seed", options[:seed].to_s, "--format", "json", "--out", report_path]
-      result = execute(command, log_path: log_path, timeout: options[:timeout])
+      env = { "TESTBENCH_EXAMPLES" => options[:examples]&.to_s }
+      result = execute(command, log_path: log_path, timeout: options[:timeout], env: env)
       report = File.file?(report_path) ? JSON.parse(File.read(report_path)) : {}
       summary = report.fetch("summary", {})
       result.merge!("label" => label, "command" => command, "rspec_summary" => summary,
@@ -157,6 +160,11 @@ module Testbench
         warn "Invalid sample #{label}: #{summary.inspect}; exit=#{result['exit_status']}"
         warn File.readlines(log_path).last(40).join
       end
+      if options[:examples] && summary["example_count"] != options[:examples]
+        result["valid"] = false
+        warn "Expected #{options[:examples]} examples, got #{summary['example_count']}"
+      end
+      result["example_ids_sha256"] = Digest::SHA256.hexdigest(JSON.generate(report.fetch("examples", []).map { |example| example.fetch("id") }.sort)) if result["valid"]
       result["examples_per_second"] = summary["example_count"] / result["wall_seconds"] if result["valid"]
       result
     rescue JSON::ParserError => error
@@ -183,6 +191,7 @@ module Testbench
         o.banner = "Usage: bin/benchmark run [options]"
         o.on("--profile NAME") { |v| options[:profile] = v }
         o.on("--workload NAME", WORKLOADS) { |v| options[:workload] = v }
+        o.on("--examples N", Integer) { |v| options[:examples] = v }
         o.on("--runs N", Integer) { |v| options[:runs] = v }
         o.on("--warmup N", Integer) { |v| options[:warmup] = v }
         o.on("--seed N", Integer) { |v| options[:seed] = v }
@@ -193,8 +202,14 @@ module Testbench
       raise Error, "Unexpected arguments: #{argv.join(' ')}" unless argv.empty?
       raise Error, "Invalid profile" unless options[:profile].match?(/\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\z/)
       raise Error, "Runs must be 1..100; warmup 0..20; timeout positive" unless options[:runs].between?(1, 100) && options[:warmup].between?(0, 20) && options[:timeout].positive?
+      if SYNTHETIC_WORKLOADS.include?(options[:workload])
+        options[:examples] ||= 100
+        raise Error, "Examples must be 1..10000" unless options[:examples].between?(1, 10_000)
+      elsif options[:examples]
+        raise Error, "--examples is only valid for synthetic workloads"
+      end
       metadata = environment
-      raise Error, "PostgreSQL not available. Run bin/setup first." if options[:workload] != "unit" && metadata["postgres"].nil?
+      raise Error, "PostgreSQL not available. Run bin/setup first." if !%w[unit synthetic-unit].include?(options[:workload]) && metadata["postgres"].nil?
       directory = File.join(ROOT, "benchmarks/results", "#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{options[:profile]}-#{SecureRandom.hex(3)}")
       FileUtils.mkdir_p(directory)
       manifest = { "format_version" => 1, "created_at" => Time.now.utc.iso8601,
@@ -220,10 +235,12 @@ module Testbench
       end
       measured = manifest["samples"].select { |s| s["phase"] == "measured" }
       counts = manifest["samples"].map { |s| s.dig("rspec_summary", "example_count") }.uniq
-      complete = measured.size == options[:runs] && manifest["samples"].all? { |s| s["valid"] } && counts.size == 1
+      ids = manifest["samples"].map { |s| s["example_ids_sha256"] }.uniq
+      complete = measured.size == options[:runs] && manifest["samples"].all? { |s| s["valid"] } && counts.size == 1 && ids.size == 1
       manifest["status"] = complete ? "passed" : "failed"
       manifest["statistics"] = complete ? statistics(measured.map { |s| s["wall_seconds"] }) : {}
       manifest["example_count"] = counts.first if complete
+      manifest["example_ids_sha256"] = ids.first if complete
       write_results(directory, manifest)
       puts JSON.pretty_generate(manifest["statistics"])
       puts "Status: #{manifest['status']}"
@@ -234,9 +251,9 @@ module Testbench
       unless [baseline, candidate].all? { |r| r["format_version"] == 1 && r["status"] == "passed" }
         raise Error, "Both results must be complete successful runs"
       end
-      keys = %w[workload seed runs warmup]
+      keys = %w[workload seed runs warmup examples]
       unless keys.all? { |k| baseline.dig("options", k) == candidate.dig("options", k) } &&
-          baseline["workload_sha256"] == candidate["workload_sha256"] && baseline["example_count"] == candidate["example_count"]
+          baseline["workload_sha256"] == candidate["workload_sha256"] && baseline["example_count"] == candidate["example_count"] && baseline["example_ids_sha256"] == candidate["example_ids_sha256"]
         raise Error, "Incompatible workloads, seeds, repetitions or test fingerprints"
       end
       old = baseline.dig("statistics", "median")
