@@ -2,7 +2,7 @@ class CustomFieldInput
   class Invalid < StandardError; end
 
   def initialize(definitions)
-    @definitions = definitions.index_by(&:key)
+    @definitions = definitions.to_h { |definition| [definition.key, definition] }
   end
 
   def parse(values)

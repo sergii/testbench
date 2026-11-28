@@ -153,6 +153,10 @@ module Testbench
       result["valid"] = result["exit_status"] == 0 && !result["timed_out"] &&
         summary.fetch("example_count", 0).positive? && summary["failure_count"] == 0 && summary["pending_count"] == 0 &&
         summary.fetch("errors_outside_of_examples_count", 0) == 0
+      unless result["valid"]
+        warn "Invalid sample #{label}: #{summary.inspect}; exit=#{result['exit_status']}"
+        warn File.readlines(log_path).last(40).join
+      end
       result["examples_per_second"] = summary["example_count"] / result["wall_seconds"] if result["valid"]
       result
     rescue JSON::ParserError => error
