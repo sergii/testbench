@@ -13,8 +13,10 @@
 - Phase 10: FactoryBot association and persistence optimizations.
 - Phase 11: Fixtures versus factories and test isolation strategies.
 - Phase 12: Ruby runtime, YJIT, GC and allocations.
+- Phase 12b: GC tuning, Bootsnap and jemalloc.
 - Phase 13: Parallel workers.
 - Phase 14: Browser drivers and SpecDrive.
 - Phase 15: Combined verified optimizations.
+- Phase 16: Benchmark dashboard and reproducible experiment documentation.
 
 SQLite is intentionally excluded. Preserve PostgreSQL-specific behavior and correctness.

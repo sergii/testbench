@@ -10,6 +10,7 @@ module Testbench
       @initial_gc_ns = GC.total_time
       @gc_timing_enabled = GC.measure_total_time
       @initial_yjit = yjit_enabled?
+      @initial_heap = GC.stat_heap(0) if ENV["TESTBENCH_TUNING"] == "heap_init"
       @rails_require_seconds = nil
       RSpec.configure do |config|
         config.before(:suite) do
@@ -42,12 +43,27 @@ module Testbench
       File.read("/proc/self/status")[/^VmHWM:\s+(\d+)\s+kB$/, 1]&.to_i
     end
 
+    def tuning_evidence
+      case ENV["TESTBENCH_TUNING"]
+      when "heap_init"
+        { "value" => ENV["RUBY_GC_HEAP_0_INIT_SLOTS"], "initial_heap_0" => @initial_heap }
+      when "heap_growth"
+        { "value" => ENV["RUBY_GC_HEAP_GROWTH_FACTOR"] }
+      when "bootsnap"
+        { "value" => ENV["TESTBENCH_BOOTSNAP"], "loaded" => !!defined?(Bootsnap::LoadPathCache) }
+      when "jemalloc"
+        maps = File.read("/proc/self/maps")
+        { "value" => ENV["LD_PRELOAD"], "jemalloc_mapped" => maps.include?("libjemalloc.so") }
+      end
+    end
+
     def finish!
       verify_mode!
       stats = GC.stat
       gc_ns = GC.total_time - @initial_gc_ns
       data = {
         "yjit_enabled" => yjit_enabled?,
+        "tuning_evidence" => tuning_evidence,
         "allocated_objects" => stats.fetch(:total_allocated_objects) - @initial_gc.fetch(:total_allocated_objects),
         "gc_count" => stats.fetch(:count) - @initial_gc.fetch(:count),
         "minor_gc_count" => stats.fetch(:minor_gc_count) - @initial_gc.fetch(:minor_gc_count),
