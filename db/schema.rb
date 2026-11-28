@@ -10,9 +10,37 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_000005) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_28_000006) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "active_storage_attachments", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "record_type", null: false
+    t.bigint "record_id", null: false
+    t.bigint "blob_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["blob_id"], name: "index_active_storage_attachments_on_blob_id"
+    t.index ["record_type", "record_id", "name", "blob_id"], name: "index_active_storage_attachments_uniqueness", unique: true
+  end
+
+  create_table "active_storage_blobs", force: :cascade do |t|
+    t.string "key", null: false
+    t.string "filename", null: false
+    t.string "content_type"
+    t.text "metadata"
+    t.string "service_name", null: false
+    t.bigint "byte_size", null: false
+    t.string "checksum"
+    t.datetime "created_at", null: false
+    t.index ["key"], name: "index_active_storage_blobs_on_key", unique: true
+  end
+
+  create_table "active_storage_variant_records", force: :cascade do |t|
+    t.bigint "blob_id", null: false
+    t.string "variation_digest", null: false
+    t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
+  end
 
   create_table "activities", force: :cascade do |t|
     t.bigint "company_id", null: false
@@ -40,6 +68,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000005) do
     t.index ["subject_type", "subject_id"], name: "index_audit_events_on_subject_type_and_subject_id"
     t.index ["user_id"], name: "index_audit_events_on_user_id"
     t.check_constraint "jsonb_typeof(details) = 'object'::text", name: "audit_events_details_object"
+  end
+
+  create_table "comments", force: :cascade do |t|
+    t.bigint "note_id", null: false
+    t.bigint "user_id"
+    t.text "body", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["note_id"], name: "index_comments_on_note_id"
+    t.index ["user_id"], name: "index_comments_on_user_id"
   end
 
   create_table "companies", force: :cascade do |t|
@@ -119,6 +157,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000005) do
     t.check_constraint "role::text = ANY (ARRAY['owner'::character varying::text, 'member'::character varying::text, 'viewer'::character varying::text])", name: "memberships_valid_role"
   end
 
+  create_table "notes", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "company_id", null: false
+    t.bigint "user_id"
+    t.string "notable_type", null: false
+    t.bigint "notable_id", null: false
+    t.text "body", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "created_at"], name: "index_notes_on_company_id_and_created_at"
+    t.index ["company_id"], name: "index_notes_on_company_id"
+    t.index ["notable_type", "notable_id"], name: "index_notes_on_notable"
+    t.index ["organization_id"], name: "index_notes_on_organization_id"
+    t.index ["user_id"], name: "index_notes_on_user_id"
+    t.check_constraint "notable_type::text = ANY (ARRAY['Company'::character varying, 'Deal'::character varying]::text[])", name: "notes_valid_notable"
+  end
+
   create_table "organizations", force: :cascade do |t|
     t.string "name", null: false
     t.string "slug", null: false
@@ -171,10 +226,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000005) do
     t.index ["email"], name: "index_users_on_email", unique: true
   end
 
+  add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "activities", "companies"
   add_foreign_key "audit_events", "companies", column: ["organization_id", "company_id"], primary_key: ["organization_id", "id"]
   add_foreign_key "audit_events", "organizations"
   add_foreign_key "audit_events", "users", on_delete: :nullify
+  add_foreign_key "comments", "notes"
+  add_foreign_key "comments", "users", on_delete: :nullify
   add_foreign_key "companies", "organizations"
   add_foreign_key "company_tags", "companies", column: ["organization_id", "company_id"], primary_key: ["organization_id", "id"]
   add_foreign_key "company_tags", "organizations"
@@ -184,6 +243,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000005) do
   add_foreign_key "deals", "companies"
   add_foreign_key "memberships", "organizations"
   add_foreign_key "memberships", "users"
+  add_foreign_key "notes", "companies", column: ["organization_id", "company_id"], primary_key: ["organization_id", "id"]
+  add_foreign_key "notes", "organizations"
+  add_foreign_key "notes", "users", on_delete: :nullify
   add_foreign_key "tags", "organizations"
   add_foreign_key "task_reminders", "tasks"
   add_foreign_key "tasks", "companies"

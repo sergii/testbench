@@ -122,3 +122,9 @@ end
 step "I open the audit history" do
   click_link "Audit history"
 end
+
+step "I write the customer note :body" do |body|
+  click_link "Notes and documents"
+  fill_in "Note body", with: body
+  click_button "Create note"
+end
