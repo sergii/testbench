@@ -19,6 +19,7 @@ Rails.application.routes.draw do
   end
   resources :deals, only: %i[update]
   resources :tasks, only: %i[update]
+  resource :account_performance_report, only: :show
   resource :pipeline_report, only: %i[show]
   get "up" => "rails/health#show", as: :rails_health_check
 end

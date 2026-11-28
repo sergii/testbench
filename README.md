@@ -46,3 +46,5 @@ See [Tags and custom fields](docs/classification.md) for data model and tenant c
 See [Audit and jobs](docs/audit-jobs.md) for transactional auditing and reminder job semantics.
 
 See [Notes and attachments](docs/notes-attachments.md) for polymorphic associations and authenticated ActiveStorage downloads.
+
+The account performance report uses independent SQL aggregate subqueries and LEFT JOINs to avoid inflated counts from join fan-out.

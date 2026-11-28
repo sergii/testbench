@@ -1,0 +1,12 @@
+<h1>Account performance</h1>
+<section class="panel">
+  <table>
+    <thead><tr><th>Company</th><th>Deals</th><th>Won revenue</th><th>Pending tasks</th></tr></thead>
+    <tbody>
+      <% @rows.each do |row| %>
+        <tr><td><%= link_to row.name, company_path(row.id) %></td><td><%= row.deal_count %></td><td><%= number_to_currency(row.won_cents.to_d / 100) %></td><td><%= row.pending_tasks %></td></tr>
+      <% end %>
+    </tbody>
+  </table>
+</section>
+<p><%= link_to "Pipeline report", pipeline_report_path %></p>
