@@ -9,7 +9,7 @@ require "securerandom"
 module Testbench
   module Benchmark
     ROOT = File.expand_path("../..", __dir__)
-    SYNTHETIC_WORKLOADS = %w[synthetic-unit synthetic-db synthetic-factories synthetic-requests].freeze
+    SYNTHETIC_WORKLOADS = %w[synthetic-unit synthetic-db synthetic-factories synthetic-requests synthetic-factory-strategies].freeze
     WORKLOADS = (%w[all fast unit models requests queries services jobs rack selenium gherkin] + SYNTHETIC_WORKLOADS).freeze
     class Error < StandardError; end
 
@@ -150,7 +150,7 @@ module Testbench
       report_path = File.join(directory, "#{label}.rspec.json")
       log_path = File.join(directory, "#{label}.log")
       command = ["bin/test", options[:workload], "--seed", options[:seed].to_s, "--format", "json", "--out", report_path]
-      env = { "TESTBENCH_EXAMPLES" => options[:examples]&.to_s }
+      env = { "TESTBENCH_EXAMPLES" => options[:examples]&.to_s, "TESTBENCH_FACTORY_STRATEGY" => options[:factory_strategy] }
       result = execute(command, log_path: log_path, timeout: options[:timeout], env: env)
       report = File.file?(report_path) ? JSON.parse(File.read(report_path)) : {}
       summary = report.fetch("summary", {})
@@ -195,6 +195,7 @@ module Testbench
         o.on("--profile NAME") { |v| options[:profile] = v }
         o.on("--run-id NAME") { |v| options[:run_id] = v }
         o.on("--workload NAME", WORKLOADS) { |v| options[:workload] = v }
+        o.on("--factory-strategy NAME", %w[create build build_stubbed]) { |v| options[:factory_strategy] = v }
         o.on("--examples N", Integer) { |v| options[:examples] = v }
         o.on("--runs N", Integer) { |v| options[:runs] = v }
         o.on("--warmup N", Integer) { |v| options[:warmup] = v }
@@ -213,7 +214,13 @@ module Testbench
         raise Error, "--examples is only valid for synthetic workloads"
       end
       raise Error, "Profiling is not permitted in timed benchmarks" if ENV["TESTBENCH_PROFILE"] == "1" || File.basename(ENV.fetch("BUNDLE_GEMFILE", "Gemfile")) == "Gemfile.profile"
+      if options[:workload] == "synthetic-factory-strategies"
+        options[:factory_strategy] ||= "create"
+      elsif options[:factory_strategy]
+        raise Error, "--factory-strategy is only valid for synthetic-factory-strategies"
+      end
       metadata = environment
+      metadata["factory_strategy"] = options[:factory_strategy] if options[:factory_strategy]
       raise Error, "PostgreSQL not available. Run bin/setup first." if !%w[unit synthetic-unit].include?(options[:workload]) && metadata["postgres"].nil?
       run_id = options[:run_id] || "#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{options[:profile]}-#{SecureRandom.hex(3)}"
       raise Error, "Invalid run ID" unless run_id.match?(/\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}\z/)
@@ -268,6 +275,14 @@ module Testbench
       old = baseline.dig("statistics", "median")
       new = candidate.dig("statistics", "median")
       raise Error, "Invalid timing statistics" unless old.is_a?(Numeric) && new.is_a?(Numeric) && old.positive? && new.positive?
+      if baseline.dig("options", "workload") == "synthetic-factory-strategies"
+        [baseline, candidate].each do |result|
+          strategy = result.dig("options", "factory_strategy")
+          unless %w[create build build_stubbed].include?(strategy) && strategy == result.dig("environment", "factory_strategy")
+            raise Error, "Missing or mismatched factory strategy evidence"
+          end
+        end
+      end
       changes = (baseline.fetch("environment").keys | candidate.fetch("environment").keys).filter_map do |key|
         a, b = baseline["environment"][key], candidate["environment"][key]
         [key, { "baseline" => a, "candidate" => b }] unless a == b
