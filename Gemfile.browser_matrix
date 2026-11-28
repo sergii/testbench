@@ -1,6 +1,6 @@
 eval_gemfile File.expand_path("Gemfile", __dir__)
 
 group :test do
-  gem "specdrive", git: "https://github.com/sergii/specdrive.git", ref: "53ffacb1adb1f5d2bcf73e971336a10f4856bcfa", require: false
+  gem "specdrive", git: "https://github.com/sergii/specdrive.git", ref: "0eb37b14a6951acdbd5fb6aaa86f3a33e89844a5", require: false
   gem "rails-jsdom", git: "https://github.com/jakehow/rails-jsdom.git", ref: "66dc701a48df7038db8e56e8d44e8c36874dae78", require: false
 end
