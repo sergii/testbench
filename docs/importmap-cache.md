@@ -16,3 +16,5 @@ Run `bin/setup` then `bin/benchmark-browser --importmap-cache synthetic-browser 
 | 2 | 32.712310091 | 27.249317171 | 1.2005x | 16.7001% |
 
 All six measured ON samples reported 199 hits and 1 miss (99.5% hit rate); OFF reported zero counters. No cache-capacity improvement is implied for this workload. Profile instrumentation was on for both arms. Do not directly subtract these timings from the separate Minitest three-engine matrix. No product default change.
+
+Repeat after #20 integration: [CI 46101626188](https://github.com/sergii/testbench/actions/runs/46101626188), d7d2768. Paired medians 27.625205575 -> 21.881047542s (20.7932% reduction), 27.771992970 -> 22.380907559s (19.4120%); 99.5% hit rate in every measured ON sample. Compare within each pair.

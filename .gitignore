@@ -19,3 +19,5 @@
 /Gemfile.browser_matrix.lock
 /node_modules/
 /package-lock.json
+
+/Gemfile.browser_scale.lock

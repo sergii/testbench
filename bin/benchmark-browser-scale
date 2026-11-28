@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+if [ "${1:-}" = --help ]; then
+  printf 'Usage: bin/benchmark-browser-scale [100|1000|10000] ...\n'
+  exit 0
+fi
+[ "$(uname -s)" = Linux ] || die "Linux /proc memory evidence is required."
+[ -z "${BUNDLE_GEMFILE+x}" ] && [ -z "${RUBYOPT+x}" ] && [ -z "${RUBY_YJIT_ENABLE+x}" ] || die "Unset runtime overrides."
+if env | grep -E '^(DOMSTRIDE_|SPECDRIVE_|RUBY_GC_|TESTBENCH_BROWSER_|TESTBENCH_SCALE_|TESTBENCH_PARALLEL_DB)' >/dev/null; then die "Unset experimental overrides."; fi
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+activate_ruby || die "Run bin/setup first."
+guard_local_database
+[ "${TESTBENCH_DB_PORT:-55432}" = 55432 ] || die "Use ordinary baseline database."
+[ -z "${COMPOSE_FILE:-}" ] && [ -z "${COMPOSE_PROJECT_NAME:-}" ] || die "Unset Compose overrides."
+has node && has npm || die "Node 22 and npm required."
+node -e 'if (Number(process.versions.node.split(".")[0]) !== 22) process.exit(1)' || die "Use Node 22."
+export BUNDLE_GEMFILE="$PWD/Gemfile.browser_scale"
+cp Gemfile.lock Gemfile.browser_scale.lock
+BUNDLE_FROZEN=false bundle install
+ruby -rbundler -e '
+  a,b = ARGV.map { |p| Bundler::LockfileParser.new(Bundler.read_file(p)).specs.map { |s| [s.name,s.version.to_s,s.platform.to_s] } }
+  abort "Baseline dependencies changed" unless (a-b).empty? && (b-a).map(&:first).uniq == ["specdrive"]
+' Gemfile.lock Gemfile.browser_scale.lock
+export BUNDLE_FROZEN=true
+bundle exec specdrive setup
+bundle exec specdrive doctor
+exec ruby lib/testbench/browser_scale.rb "$@"

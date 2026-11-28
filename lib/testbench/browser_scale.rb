@@ -1,0 +1,106 @@
+require_relative "browser_comparison"
+
+module Testbench
+  module BrowserScale
+    SCALES = [100, 1000, 10000].freeze
+    module_function
+
+    def validate_memory(count, samples, evidence)
+      ordinals = ([1] + (25..count).step(25).to_a + [count]).uniq
+      raise Benchmark::Error, "Missing or reordered memory samples" unless samples.map { |s| s["ordinal"] } == ordinals
+      pid = evidence.map { |s| s["worker_pid"] }.uniq
+      ids = evidence.map { |s| s["id"] }
+      raise Benchmark::Error, "Memory evidence belongs to another process or example" unless pid.size == 1 &&
+        samples.all? { |s| s["node_pid"] == pid.first && ids.include?(s["id"]) } &&
+        samples.map { |s| s["ruby_pid"] }.uniq.size == 1 &&
+        samples.first["ruby_pid"].is_a?(Integer) && samples.first["ruby_pid"].positive?
+      %w[node_memory_kib ruby_memory_kib].to_h do |key|
+        rows = samples.map { |s| s.fetch(key) }
+        raise Benchmark::Error, "Invalid memory evidence" unless rows.all? do |r|
+          r["VmRSS"].is_a?(Integer) && r["VmRSS"].positive? &&
+            r["VmHWM"].is_a?(Integer) && r["VmHWM"] >= r["VmRSS"]
+        end
+        rss = rows.map { |r| r.fetch("VmRSS") }
+        hwm = rows.map { |r| r.fetch("VmHWM") }
+        raise Benchmark::Error, "Peak RSS went backwards" unless hwm.each_cons(2).all? { |a,b| b >= a }
+        [key, { "first_rss_kib" => rss.first, "last_rss_kib" => rss.last,
+          "max_sampled_rss_kib" => rss.max, "peak_rss_kib" => hwm.max,
+          "first_quarter_median_kib" => Benchmark.statistics(rss.first([rss.size / 4, 1].max)).fetch("median"),
+          "last_quarter_median_kib" => Benchmark.statistics(rss.last([rss.size / 4, 1].max)).fetch("median") }]
+      end
+    end
+
+    def audit_database!
+      source = 'c=ActiveRecord::Base.connection; abort "Wrong database" unless c.select_value("SELECT current_database()") == "testbench_test"; dirty=(c.tables-%w[schema_migrations ar_internal_metadata]).select { |t| c.select_value("SELECT EXISTS (SELECT 1 FROM #{c.quote_table_name(t)})") }; abort "Dirty database: #{dirty.join(", ")}" unless dirty.empty?; puts "SCALE_DATABASE_EMPTY"'
+      output, status = Open3.capture2e({ "RAILS_ENV" => "test", "RACK_ENV" => "test" },
+        "bundle", "exec", "rails", "runner", "-e", "test", source, chdir: Benchmark::ROOT)
+      raise Benchmark::Error, "DB isolation audit failed: #{output}" unless status.success? && output.lines.any? { |l| l.strip == "SCALE_DATABASE_EMPTY" }
+    end
+
+    def run(counts)
+      raise Benchmark::Error, "Choose 100, 1000 or 10000 in ascending order" unless counts.any? && counts == counts.uniq.sort && (counts - SCALES).empty?
+      directory = File.join(Benchmark::ROOT, "benchmarks/results", "browser-endurance-#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{SecureRandom.hex(4)}")
+      FileUtils.mkdir_p(directory)
+      FileUtils.cp(File.join(Benchmark::ROOT, "Gemfile.browser_scale.lock"), directory)
+      result = { "status" => "running", "scales" => counts, "mode" => "persistent-worker-on; importmap cache and prefetch off",
+        "environment" => Benchmark.environment.merge("node" => Benchmark.capture("node", "--version"),
+          "npm" => Benchmark.capture("npm", "--version"), "scale_lock_sha256" => Benchmark.file_digest("Gemfile.browser_scale.lock"),
+          "workload_sha256" => Benchmark.workload_digest), "samples" => [] }
+      save = -> { File.write(File.join(directory, "result.json"), JSON.pretty_generate(result)) }
+      save.call
+      begin
+        counts.each do |count|
+          audit_database!
+          prefix = File.join(directory, count.to_s)
+          command = ["bin/test", "synthetic-browser", "--require", "./benchmarks/workloads/scale_probe.rb", "--seed", "12345",
+            "--format", "json", "--out", "#{prefix}.rspec.json"]
+          row = Benchmark.execute(command, log_path: "#{prefix}.log", timeout: 7200,
+            env: { "TESTBENCH_EXAMPLES" => count.to_s, "TESTBENCH_BROWSER_DRIVER" => "specdrive",
+              "TESTBENCH_BROWSER_REUSE" => "on", "TESTBENCH_BROWSER_REPORT" => "#{prefix}.browser.jsonl",
+              "TESTBENCH_SCALE_REPORT" => "#{prefix}.memory.jsonl" })
+          row["examples"] = count
+          result["samples"] << row
+          save.call
+          report = File.file?("#{prefix}.rspec.json") ? JSON.parse(File.read("#{prefix}.rspec.json")) : {}
+          summary = report.fetch("summary", {})
+          examples = report.fetch("examples", [])
+          evidence = File.file?("#{prefix}.browser.jsonl") ? File.readlines("#{prefix}.browser.jsonl").map { |l| JSON.parse(l) } : []
+          unless row["exit_status"] == 0 && !row["timed_out"] && summary["example_count"] == count &&
+              summary["failure_count"] == 0 && summary["pending_count"] == 0 &&
+              summary.fetch("errors_outside_of_examples_count", 0) == 0 && examples.size == count &&
+              examples.all? { |e| e["status"] == "passed" } &&
+              BrowserComparison.valid_evidence?("specdrive", examples, evidence, reuse: "on")
+            warn File.readlines("#{prefix}.log").last(60).join
+            raise Benchmark::Error, "Incomplete or failed #{count}-example endurance run"
+          end
+          samples = File.readlines("#{prefix}.memory.jsonl").map { |l| JSON.parse(l) }
+          row["memory"] = validate_memory(count, samples, evidence)
+          row["worker_pid"] = evidence.first.fetch("worker_pid")
+          row["examples_per_second"] = count / row.fetch("wall_seconds")
+          row["example_ids_sha256"] = Digest::SHA256.hexdigest(JSON.generate(examples.map { |e| e.fetch("id") }.sort))
+          audit_database!
+          row["database_empty_after"] = true
+          row["valid"] = true
+          save.call
+          puts JSON.pretty_generate(row)
+        end
+        result["status"] = "passed"
+        save.call
+      rescue StandardError => error
+        result["status"] = "failed"
+        result["error"] = "#{error.class}: #{error.message}"
+        save.call
+        raise
+      end
+    end
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  begin
+    Testbench::BrowserScale.run(ARGV.empty? ? [100, 1000] : ARGV.map { |v| Integer(v) })
+  rescue Testbench::Benchmark::Error, ArgumentError, SystemCallError, JSON::ParserError => error
+    warn error.message
+    exit 1
+  end
+end
