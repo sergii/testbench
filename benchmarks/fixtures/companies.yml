@@ -1,0 +1,6 @@
+benchmark_company:
+  id: 810002
+  organization_id: 810001
+  name: Benchmark company
+  created_at: 2026-01-01 00:00:00
+  updated_at: 2026-01-01 00:00:00

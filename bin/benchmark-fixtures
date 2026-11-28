@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+case "${1:-}" in --help|-h) printf 'Usage: bin/benchmark-fixtures [examples] [runs]\n'; exit 0 ;; esac
+[ "$#" -le 2 ] || die "Too many arguments."
+examples="${1:-1000}"
+runs="${2:-3}"
+[ -z "${DOCKER_HOST:-}" ] && [ -z "${DATABASE_URL:-}" ] || die "Unset DOCKER_HOST and DATABASE_URL first."
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+activate_ruby || die "Run bin/setup first."
+bundle check >/dev/null || die "Run bin/setup first."
+context="$(docker context show)"
+case "$(docker context inspect "$context" --format '{{.Endpoints.docker.Host}}')" in unix://*) ;; *) die "Use a local Unix-socket Docker context." ;; esac
+export TESTBENCH_DB_HOST=127.0.0.1 TESTBENCH_DB_PORT=55433 TESTBENCH_DB_USER=testbench TESTBENCH_DB_PASSWORD=testbench
+export TESTBENCH_EXPERIMENT_DB=1 RAILS_ENV=test COMPOSE_DISABLE_ENV_FILE=1
+export COMPOSE_FILE="$PWD/compose.benchmark.disk.yml"
+experiment="fixtures-$(date -u +%Y%m%dT%H%M%S)-$$"
+base="$PWD/benchmarks/results"
+mkdir -p "$base"
+active=0
+cleanup() {
+  if [ "$active" = 1 ]; then
+    docker compose down --volumes --remove-orphans
+    active=0
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+block() {
+  local strategy="$1" label="$2"
+  export COMPOSE_PROJECT_NAME="testbench-storage-$(printf '%s' "$experiment" | tr '[:upper:]' '[:lower:]')-$label"
+  [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ] || die "Experiment project already exists."
+  [ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ] || die "Experiment volume already exists."
+  active=1
+  docker compose up -d --wait postgres
+  bundle exec ruby bin/rails db:prepare
+  bin/benchmark run --profile "$strategy" --run-id "$experiment-$label-$strategy" \
+    --workload synthetic-persisted-setup --setup-strategy "$strategy" \
+    --examples "$examples" --runs "$runs" --warmup 1 --timeout 1800
+  bundle exec ruby bin/rails runner 'connection = ActiveRecord::Base.connection; dirty = (connection.tables - %w[schema_migrations ar_internal_metadata]).select { |t| connection.select_value("SELECT EXISTS (SELECT 1 FROM #{connection.quote_table_name(t)})") }; abort "Persistent records: #{dirty.join(", ")}" unless dirty.empty?'
+  cleanup
+}
+for candidate in shared_graph yaml_fixtures; do
+  block per_example "$candidate-1"
+  block "$candidate" "$candidate-2"
+  block "$candidate" "$candidate-3"
+  block per_example "$candidate-4"
+  ruby lib/testbench/fixtures_comparison.rb "$base/$experiment-$candidate-1-per_example/result.json" "$base/$experiment-$candidate-2-$candidate/result.json" | tee "$base/$experiment-$candidate-pair-1.json"
+  ruby lib/testbench/fixtures_comparison.rb "$base/$experiment-$candidate-4-per_example/result.json" "$base/$experiment-$candidate-3-$candidate/result.json" | tee "$base/$experiment-$candidate-pair-2.json"
+done
