@@ -3,13 +3,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source bin/lib/environment.sh
 
+reset_test=false
 case "$#" in
   0) ;;
   1) case "$1" in
-    --help|-h) printf 'Usage: bin/setup [--help]\nInstalls missing macOS dependencies and prepares the local CRM databases.\n'; exit 0 ;;
+    --help|-h) printf 'Usage: bin/setup [--reset-test | --help]\nInstalls missing macOS dependencies and prepares the local CRM databases.\n'; exit 0 ;;
+    --reset-test) reset_test=true ;;
     *) die "Unknown argument: $1" ;;
   esac ;;
-  *) die "Usage: bin/setup" ;;
+  *) die "Usage: bin/setup [--reset-test]" ;;
 esac
 
 required_ruby="$(tr -d '[:space:]' < .ruby-version)"
@@ -136,6 +138,11 @@ docker compose up -d --wait postgres
 
 log "Preparing development and test databases"
 RAILS_ENV=development bundle exec ruby bin/rails db:prepare
+if [ "$reset_test" = true ]; then
+  log "Explicitly rebuilding only the testbench_test database"
+  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U testbench -d postgres \
+    -c 'DROP DATABASE IF EXISTS testbench_test'
+fi
 RAILS_ENV=test bundle exec ruby bin/rails db:prepare
 
 log "Loading idempotent development seed data"

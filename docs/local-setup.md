@@ -27,7 +27,16 @@ bin/test spec/features/deal_pipeline.feature --format documentation
 bin/test --seed 42 --profile 10
 ```
 
-All test profiles use RSpec, and Selenium/Turnip run headless Chrome. The default seed is 12345. bin/test runs the selected suite without installing dependencies or migrating databases, and propagates RSpec's exit status. Run bin/setup if the database or dependencies are not ready.
+All test profiles use RSpec, and Selenium/Turnip run headless Chrome. The default seed is 12345. bin/test runs the selected suite without installing dependencies or migrating databases, and propagates RSpec's exit status. Run bin/setup if the database or dependencies are not ready. The Rails suite fails before running examples if persistent records are found in the test database. Demo seeds are development-only.
+
+If you ran an older version and your test database contains demo records, explicitly rebuild only the disposable test database:
+
+```sh
+bin/setup --reset-test
+bin/test
+```
+
+This deletes all records in testbench_test but preserves testbench_development and the Docker volume. Normal bin/setup never drops a database.
 
 ```sh
 mkdir -p benchmarks/results

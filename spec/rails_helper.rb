@@ -14,6 +14,18 @@ Capybara.javascript_driver = :selenium_chrome_headless
 ActiveRecord::Migration.maintain_test_schema!
 
 RSpec.configure do |config|
+  config.before(:suite) do
+    connection = ActiveRecord::Base.connection
+    tables = connection.tables - %w[schema_migrations ar_internal_metadata]
+    dirty_tables = tables.select do |table|
+      connection.select_value("SELECT EXISTS (SELECT 1 FROM #{connection.quote_table_name(table)})")
+    end
+    unless dirty_tables.empty?
+      raise "Test database contains persistent records in: #{dirty_tables.sort.join(', ')}. " \
+        "Use bin/setup --reset-test to rebuild only the local test database."
+    end
+  end
+
   config.use_transactional_fixtures = true
   config.infer_spec_type_from_file_location!
   config.include FactoryBot::Syntax::Methods

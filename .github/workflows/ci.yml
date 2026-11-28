@@ -17,13 +17,16 @@ jobs:
           bundler-cache: true
       - name: Validate developer scripts
         run: |
-          bash -n bin/setup bin/test bin/dev bin/lib/environment.sh
           for script in bin/setup bin/test bin/dev bin/lib/environment.sh; do bash -n "$script"; done
           bin/test --help
-      - name: Start unmodified PostgreSQL
-        run: docker compose up -d --wait
-      - name: Prepare test database
-        run: bin/rails db:prepare
+      - name: Prepare local baseline twice
+        run: |
+          bin/setup
+          bin/setup
+      - name: Verify development seeds and empty test database
+        run: |
+          RAILS_ENV=development bin/rails runner 'abort "Expected exactly three demo companies and deals" unless Company.count == 3 && Deal.count == 3 && Contact.count == 3 && Activity.count == 3'
+          RAILS_ENV=test bin/rails runner 'abort "Test database contains demo data" unless [Company, Contact, Deal, Activity, Task].all? { |model| !model.exists? }'
       - name: Run non-JavaScript specs
         run: bin/test fast
       - name: Run Selenium RSpec specs
