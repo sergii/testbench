@@ -17,8 +17,9 @@ jobs:
           bundler-cache: true
       - name: Validate developer scripts
         run: |
-          for script in bin/setup bin/test bin/dev bin/lib/environment.sh; do bash -n "$script"; done
+          for script in bin/setup bin/test bin/dev bin/benchmark bin/lib/environment.sh; do bash -n "$script"; done
           bin/test --help
+          bin/benchmark --help
       - name: Prepare local baseline twice
         run: |
           bin/setup
@@ -33,6 +34,15 @@ jobs:
         run: bin/test selenium
       - name: Run Selenium Turnip features
         run: bin/test gherkin
+      - name: Benchmark runner smoke
+        run: bin/benchmark run --profile ci-smoke --workload unit --warmup 1 --runs 2 --timeout 120
+      - name: Upload benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-smoke
+          path: benchmarks/results/
+          if-no-files-found: ignore
       - name: Verify dependency lock remains unchanged
         run: git diff --exit-code -- Gemfile.lock
       - name: Save resolved dependencies and schema

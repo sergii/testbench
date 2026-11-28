@@ -1,0 +1,276 @@
+require "json"
+require "digest"
+require "fileutils"
+require "open3"
+require "rbconfig"
+require "time"
+require "securerandom"
+
+module Testbench
+  module Benchmark
+    ROOT = File.expand_path("../..", __dir__)
+    WORKLOADS = %w[all fast unit models requests queries services jobs rack selenium gherkin].freeze
+    class Error < StandardError; end
+
+    module_function
+
+    def percentile(values, fraction)
+      sorted = values.sort
+      return nil if sorted.empty?
+      position = (sorted.size - 1) * fraction
+      lower = position.floor
+      upper = position.ceil
+      sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower)
+    end
+
+    def statistics(values)
+      return {} if values.empty?
+      mean = values.sum.to_f / values.size
+      {
+        "samples" => values.size, "min" => values.min, "max" => values.max,
+        "mean" => mean, "median" => percentile(values, 0.5),
+        "p95" => percentile(values, 0.95),
+        "stddev" => Math.sqrt(values.sum { |v| (v - mean)**2 } / values.size)
+      }
+    end
+
+    def capture(*command)
+      output, status = Open3.capture2e(*command, chdir: ROOT)
+      status.success? ? output.strip : nil
+    rescue Errno::ENOENT
+      nil
+    end
+
+    def file_digest(path)
+      Digest::SHA256.file(File.join(ROOT, path)).hexdigest
+    end
+
+    def workload_digest
+      files = Dir.glob("spec/**/*", base: ROOT).select { |path| File.file?(File.join(ROOT, path)) }
+      files << ".rspec"
+      digest = Digest::SHA256.new
+      files.sort.each { |path| digest.update(path + "\0" + file_digest(path) + "\0") }
+      digest.hexdigest
+    end
+
+    def environment
+      pg = capture("docker", "compose", "exec", "-T", "postgres", "psql", "-U", "testbench", "-d", "testbench_test",
+        "-At", "-c", "SELECT json_build_object('version', version(), 'settings', (SELECT json_object_agg(name, setting) FROM pg_settings WHERE name IN ('shared_buffers','fsync','synchronous_commit','full_page_writes','work_mem','maintenance_work_mem','effective_cache_size','max_connections','wal_level','jit','autovacuum','max_wal_size','checkpoint_timeout','max_parallel_workers_per_gather','random_page_cost','effective_io_concurrency','wal_compression','commit_delay','wal_buffers','max_worker_processes','max_parallel_workers')))")
+      docker_id = capture("docker", "compose", "ps", "-q", "postgres")
+      browser = [
+        ["google-chrome", "--version"], ["chromium", "--version"],
+        ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--version"],
+        ["chromedriver", "--version"]
+      ].filter_map { |command| capture(*command) }.first
+      {
+        "git_sha" => capture("git", "rev-parse", "HEAD"),
+        "git_dirty" => capture("git", "status", "--porcelain") != "",
+        "ruby" => RUBY_DESCRIPTION, "ruby_platform" => RUBY_PLATFORM,
+        "rubyopt" => ENV["RUBYOPT"], "ruby_yjit_enable" => ENV["RUBY_YJIT_ENABLE"],
+        "yjit_enabled" => defined?(RubyVM::YJIT) ? RubyVM::YJIT.enabled? : nil,
+        "gc_flags" => ENV.select { |key, _| key.start_with?("RUBY_GC_") },
+        "os" => capture("uname", "-srm"),
+        "cpu" => capture("sysctl", "-n", "machdep.cpu.brand_string") || capture("lscpu"),
+        "logical_cpus" => capture("getconf", "_NPROCESSORS_ONLN"),
+        "host_memory" => capture("sysctl", "-n", "hw.memsize") || capture("grep", "MemTotal", "/proc/meminfo"),
+        "docker" => capture("docker", "version", "--format", "{{.Server.Version}}"),
+        "docker_resources" => capture("docker", "info", "--format", "{{.NCPU}} CPUs, {{.MemTotal}} bytes"),
+        "postgres_image" => docker_id && !docker_id.empty? ? capture("docker", "inspect", "--format", "{{.Image}}", docker_id) : nil,
+        "postgres_storage" => docker_id && !docker_id.empty? ? capture("docker", "inspect", "--format", "{{range .Mounts}}{{.Type}}:{{.Destination}};{{end}} tmpfs={{json .HostConfig.Tmpfs}}", docker_id) : nil,
+        "postgres" => pg ? JSON.parse(pg) : nil,
+        "browser" => browser,
+        "lock_sha256" => file_digest("Gemfile.lock"),
+        "schema_sha256" => file_digest("db/schema.rb"),
+        "compose_sha256" => file_digest("compose.yml")
+      }
+    rescue JSON::ParserError => error
+      raise Error, "Cannot parse PostgreSQL metadata: #{error.message}"
+    end
+
+    def monotonic
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    end
+
+    def stop_group(pid)
+      Process.kill("TERM", -pid)
+    rescue Errno::ESRCH
+      nil
+    end
+
+    def kill_group(pid)
+      Process.kill("KILL", -pid)
+    rescue Errno::ESRCH
+      nil
+    end
+
+    def execute(command, log_path:, timeout:)
+      start = monotonic
+      before = Process.times
+      pid = nil
+      status = nil
+      timed_out = false
+      File.open(log_path, "w") do |log|
+        pid = Process.spawn(*command, chdir: ROOT, out: log, err: [:child, :out], pgroup: true)
+        loop do
+          result = Process.waitpid2(pid, Process::WNOHANG)
+          if result
+            status = result.last
+            break
+          end
+          if monotonic - start >= timeout
+            timed_out = true
+            stop_group(pid)
+            sleep 0.5
+            kill_group(pid)
+            _, status = Process.waitpid2(pid)
+            break
+          end
+          sleep 0.02
+        end
+      end
+      after = Process.times
+      { "wall_seconds" => monotonic - start,
+        "child_user_cpu_seconds" => after.cutime - before.cutime,
+        "child_system_cpu_seconds" => after.cstime - before.cstime,
+        "exit_status" => status.exitstatus, "signal" => status.termsig, "timed_out" => timed_out }
+    ensure
+      if pid && !status
+        stop_group(pid)
+        kill_group(pid)
+        Process.waitpid(pid) rescue nil
+      end
+    end
+
+    def run_sample(directory, label, options)
+      report_path = File.join(directory, "#{label}.rspec.json")
+      log_path = File.join(directory, "#{label}.log")
+      command = ["bin/test", options[:workload], "--seed", options[:seed].to_s, "--format", "json", "--out", report_path]
+      result = execute(command, log_path: log_path, timeout: options[:timeout])
+      report = File.file?(report_path) ? JSON.parse(File.read(report_path)) : {}
+      summary = report.fetch("summary", {})
+      result.merge!("label" => label, "command" => command, "rspec_summary" => summary,
+        "rspec_report" => File.basename(report_path), "log" => File.basename(log_path))
+      result["valid"] = result["exit_status"] == 0 && !result["timed_out"] &&
+        summary.fetch("example_count", 0).positive? && summary["failure_count"] == 0 && summary["pending_count"] == 0 &&
+        summary.fetch("errors_outside_of_examples_count", 0) == 0
+      unless result["valid"]
+        warn "Invalid sample #{label}: #{summary.inspect}; exit=#{result['exit_status']}"
+        warn File.readlines(log_path).last(40).join
+      end
+      result["examples_per_second"] = summary["example_count"] / result["wall_seconds"] if result["valid"]
+      result
+    rescue JSON::ParserError => error
+      result.merge("label" => label, "valid" => false, "error" => error.message, "log" => File.basename(log_path))
+    end
+
+    def write_results(directory, manifest)
+      require "csv"
+      File.write(File.join(directory, "result.json"), JSON.pretty_generate(manifest) + "\n")
+      CSV.open(File.join(directory, "samples.csv"), "w") do |csv|
+        csv << %w[label phase valid wall_seconds child_user_cpu_seconds child_system_cpu_seconds examples failures pending rspec_duration examples_per_second exit_status]
+        manifest["samples"].each do |sample|
+          summary = sample.fetch("rspec_summary", {})
+          csv << [sample["label"], sample["phase"], sample["valid"], sample["wall_seconds"],
+            sample["child_user_cpu_seconds"], sample["child_system_cpu_seconds"], summary["example_count"],
+            summary["failure_count"], summary["pending_count"], summary["duration"], sample["examples_per_second"], sample["exit_status"]]
+        end
+      end
+    end
+
+    def run(argv)
+      options = { profile: "baseline", workload: "all", runs: 5, warmup: 1, seed: 12345, timeout: 600 }
+      parser = OptionParser.new do |o|
+        o.banner = "Usage: bin/benchmark run [options]"
+        o.on("--profile NAME") { |v| options[:profile] = v }
+        o.on("--workload NAME", WORKLOADS) { |v| options[:workload] = v }
+        o.on("--runs N", Integer) { |v| options[:runs] = v }
+        o.on("--warmup N", Integer) { |v| options[:warmup] = v }
+        o.on("--seed N", Integer) { |v| options[:seed] = v }
+        o.on("--timeout SECONDS", Integer) { |v| options[:timeout] = v }
+        o.on("-h", "--help") { puts o; return 0 }
+      end
+      parser.parse!(argv)
+      raise Error, "Unexpected arguments: #{argv.join(' ')}" unless argv.empty?
+      raise Error, "Invalid profile" unless options[:profile].match?(/\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\z/)
+      raise Error, "Runs must be 1..100; warmup 0..20; timeout positive" unless options[:runs].between?(1, 100) && options[:warmup].between?(0, 20) && options[:timeout].positive?
+      metadata = environment
+      raise Error, "PostgreSQL not available. Run bin/setup first." if options[:workload] != "unit" && metadata["postgres"].nil?
+      directory = File.join(ROOT, "benchmarks/results", "#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{options[:profile]}-#{SecureRandom.hex(3)}")
+      FileUtils.mkdir_p(directory)
+      manifest = { "format_version" => 1, "created_at" => Time.now.utc.iso8601,
+        "options" => options.transform_keys(&:to_s), "workload_sha256" => workload_digest,
+        "environment" => metadata, "samples" => [], "status" => "running" }
+      write_results(directory, manifest)
+      puts "Results: #{directory}"
+      options[:warmup].times do |index|
+        sample = run_sample(directory, "warmup-#{index + 1}", options).merge("phase" => "warmup")
+        manifest["samples"] << sample
+        write_results(directory, manifest)
+        puts "#{sample['label']}: #{sample['wall_seconds'].round(3)} s, valid=#{sample['valid']}"
+        break unless sample["valid"]
+      end
+      unless manifest["samples"].any? { |s| !s["valid"] }
+        options[:runs].times do |index|
+          sample = run_sample(directory, "run-#{index + 1}", options).merge("phase" => "measured")
+          manifest["samples"] << sample
+          write_results(directory, manifest)
+          puts "#{sample['label']}: #{sample['wall_seconds'].round(3)} s, valid=#{sample['valid']}"
+          break unless sample["valid"]
+        end
+      end
+      measured = manifest["samples"].select { |s| s["phase"] == "measured" }
+      counts = manifest["samples"].map { |s| s.dig("rspec_summary", "example_count") }.uniq
+      complete = measured.size == options[:runs] && manifest["samples"].all? { |s| s["valid"] } && counts.size == 1
+      manifest["status"] = complete ? "passed" : "failed"
+      manifest["statistics"] = complete ? statistics(measured.map { |s| s["wall_seconds"] }) : {}
+      manifest["example_count"] = counts.first if complete
+      write_results(directory, manifest)
+      puts JSON.pretty_generate(manifest["statistics"])
+      puts "Status: #{manifest['status']}"
+      complete ? 0 : 1
+    end
+
+    def compare(baseline, candidate)
+      unless [baseline, candidate].all? { |r| r["format_version"] == 1 && r["status"] == "passed" }
+        raise Error, "Both results must be complete successful runs"
+      end
+      keys = %w[workload seed runs warmup]
+      unless keys.all? { |k| baseline.dig("options", k) == candidate.dig("options", k) } &&
+          baseline["workload_sha256"] == candidate["workload_sha256"] && baseline["example_count"] == candidate["example_count"]
+        raise Error, "Incompatible workloads, seeds, repetitions or test fingerprints"
+      end
+      old = baseline.dig("statistics", "median")
+      new = candidate.dig("statistics", "median")
+      raise Error, "Invalid timing statistics" unless old.is_a?(Numeric) && new.is_a?(Numeric) && old.positive? && new.positive?
+      changes = (baseline.fetch("environment").keys | candidate.fetch("environment").keys).filter_map do |key|
+        a, b = baseline["environment"][key], candidate["environment"][key]
+        [key, { "baseline" => a, "candidate" => b }] unless a == b
+      end.to_h
+      { "baseline_median_seconds" => old, "candidate_median_seconds" => new,
+        "speedup" => old.to_f / new, "time_reduction_percent" => (1 - new.to_f / old) * 100,
+        "environment_differences" => changes,
+        "warning" => "Inspect environment differences and change one factor at a time; comparison does not establish causality." }
+    end
+
+    def main(argv)
+      require "optparse"
+      case argv.shift
+      when "run" then run(argv)
+      when "compare"
+        raise Error, "Usage: bin/benchmark compare BASELINE/result.json CANDIDATE/result.json" unless argv.size == 2
+        puts JSON.pretty_generate(compare(*argv.map { |path| JSON.parse(File.read(path)) }))
+        0
+      when "--help", "-h", nil
+        puts "Usage: bin/benchmark run --help\n       bin/benchmark compare BASELINE/result.json CANDIDATE/result.json"
+        0
+      else
+        raise Error, "Unknown command; run bin/benchmark --help"
+      end
+    rescue Error, OptionParser::ParseError, JSON::ParserError, SystemCallError => error
+      warn "Error: #{error.message}"
+      1
+    end
+  end
+end
+
+exit Testbench::Benchmark.main(ARGV) if $PROGRAM_NAME == __FILE__
