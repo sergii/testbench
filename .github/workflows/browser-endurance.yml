@@ -1,0 +1,44 @@
+name: Specdrive browser endurance
+on:
+  pull_request:
+    paths:
+      - 'Gemfile.browser_scale'
+      - 'benchmarks/workloads/scale_probe.rb'
+      - 'lib/testbench/browser_scale.rb'
+      - 'bin/benchmark-browser-scale'
+      - '.github/workflows/browser-endurance.yml'
+  workflow_dispatch:
+    inputs:
+      examples:
+        description: Endurance scale (10000 only after the 1000 gate)
+        required: true
+        type: choice
+        options: ['1000', '10000']
+        default: '1000'
+jobs:
+  endurance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: bin/setup
+      - run: bash -n bin/benchmark-browser-scale
+      - name: Endurance gate
+        env:
+          EXAMPLES: ${{ inputs.examples || '1000' }}
+        run: bin/benchmark-browser-scale 100 "$EXAMPLES"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-endurance
+          path: benchmarks/results/
+          if-no-files-found: ignore
+      - if: always()
+        run: docker compose down -v

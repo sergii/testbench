@@ -172,6 +172,8 @@ module Testbench
       browser_report = File.join(directory, "#{label}.browser.jsonl")
       env["TESTBENCH_BROWSER_DRIVER"] = options[:browser_driver]
       env["TESTBENCH_BROWSER_REUSE"] = options[:browser_reuse]
+      env["TESTBENCH_BROWSER_IMPORTMAP_CACHE"] = options[:browser_importmap_cache]
+      env["TESTBENCH_BROWSER_QUERY_PREFETCH"] = options[:browser_query_prefetch]
       env["TESTBENCH_BROWSER_REPORT"] = options[:browser_driver] ? browser_report : nil
       result = execute(command, log_path: log_path, timeout: options[:timeout], env: env)
       report = File.file?(report_path) ? JSON.parse(File.read(report_path)) : {}
@@ -214,6 +216,16 @@ module Testbench
         evidence = File.file?(browser_report) ? File.readlines(browser_report).map { |line| JSON.parse(line) } : []
         result["browser_evidence_valid"] = BrowserComparison.valid_evidence?(options[:browser_driver], report.fetch("examples", []), evidence, reuse: options[:browser_reuse]) &&
           summary["example_count"] == BrowserComparison.expected_count(options[:workload], options[:examples])
+        if options[:browser_importmap_cache]
+          require_relative "importmap_cache_comparison"
+          result["importmap_cache_evidence"] = ImportmapCacheComparison.evidence(options[:browser_importmap_cache], evidence)
+          result["browser_evidence_valid"] &&= !result["importmap_cache_evidence"].nil?
+        end
+        if options[:browser_query_prefetch]
+          require_relative "query_prefetch_comparison"
+          result["query_prefetch_evidence"] = QueryPrefetchComparison.evidence(options[:browser_query_prefetch], evidence)
+          result["browser_evidence_valid"] &&= !result["query_prefetch_evidence"].nil?
+        end
         result["browser_report"] = File.basename(browser_report)
         result["valid"] &&= result["browser_evidence_valid"]
         warn "Browser evidence or full suite count mismatch in #{label}" unless result["browser_evidence_valid"]
@@ -253,6 +265,8 @@ module Testbench
         o.on("--tuning-arm NAME", RuntimeTuning::ARMS) { |v| options[:tuning_arm] = v }
         o.on("--jemalloc-path PATH") { |v| options[:jemalloc_path] = v }
         o.on("--yjit MODE", %w[on off]) { |v| options[:yjit] = v }
+        o.on("--browser-query-prefetch MODE", %w[on off]) { |v| options[:browser_query_prefetch] = v }
+        o.on("--browser-importmap-cache MODE", %w[on off]) { |v| options[:browser_importmap_cache] = v }
         o.on("--browser-reuse MODE", %w[on off]) { |v| options[:browser_reuse] = v }
         o.on("--browser-driver NAME", %w[selenium specdrive]) { |v| options[:browser_driver] = v }
         o.on("--examples N", Integer) { |v| options[:examples] = v }
@@ -313,13 +327,21 @@ module Testbench
         raise Error, "Browser comparison does not mix other tuning modes" if options[:yjit] || options[:tuning]
         raise Error, "Unset Specdrive overrides" if ENV.keys.any? { |key| key.start_with?("DOMSTRIDE_", "SPECDRIVE_") }
         raise Error, "Worker reuse requires Specdrive" if options[:browser_reuse] && options[:browser_driver] != "specdrive"
-      elsif browser_bundle || options[:browser_reuse] || options[:workload] == "synthetic-browser"
+        if options[:browser_importmap_cache] && (options[:browser_driver] != "specdrive" || options[:browser_reuse] != "on")
+          raise Error, "Importmap cache requires persistent Specdrive"
+        end
+        if options[:browser_query_prefetch] && (options[:browser_driver] != "specdrive" || options[:browser_reuse] != "on" || options[:browser_importmap_cache])
+          raise Error, "Query prefetch requires persistent Specdrive and no Importmap cache experiment"
+        end
+      elsif browser_bundle || options[:browser_reuse] || options[:browser_importmap_cache] || options[:browser_query_prefetch] || options[:workload] == "synthetic-browser"
         raise Error, "Browser bundle requires --browser-driver"
       end
       metadata = environment
       if options[:browser_driver]
         metadata["browser_driver"] = options[:browser_driver]
         metadata["browser_reuse"] = options[:browser_reuse] if options[:browser_reuse]
+        metadata["browser_importmap_cache"] = options[:browser_importmap_cache] if options[:browser_importmap_cache]
+        metadata["browser_query_prefetch"] = options[:browser_query_prefetch] if options[:browser_query_prefetch]
         metadata["browser_lock_sha256"] = file_digest("Gemfile.browser.lock")
         metadata["specdrive_commit"] = File.read(File.join(ROOT, "Gemfile.browser.lock"))[/^  revision: ([a-f0-9]{40})$/, 1]
         metadata["node_version"] = capture("node", "--version")

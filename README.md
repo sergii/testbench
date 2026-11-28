@@ -80,3 +80,11 @@ Compare full CRM browser workloads: `bin/benchmark-browser selenium 3` and `bin/
 Worker reuse experiment (full compatibility gate first): `bin/benchmark-browser --reuse synthetic-browser 3 100`. See [worker reuse methodology](docs/specdrive-worker-reuse.md).
 
 Three-engine comparison: `bin/benchmark-browser-matrix 100 3`. See [methodology](docs/browser-matrix.md) and [validated parallel/reuse results](docs/parallel-results.md).
+
+Importmap cache A/B: `bin/benchmark-browser --importmap-cache synthetic-browser 3 100`. See [methodology](docs/importmap-cache.md).
+
+Query prefetch A/B: `bin/benchmark-browser --query-prefetch synthetic-browser 3 100`. See [methodology](docs/query-prefetch.md).
+
+Persistent worker endurance: `bin/benchmark-browser-scale 100 1000`. See [methodology and results](docs/browser-endurance.md).
+
+Five-configuration CRM matrix: `bin/benchmark-browser-matrix 100 3 native-css`. See [native comparison](docs/native-crm-comparison.md).

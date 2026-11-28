@@ -18,10 +18,21 @@ module TestbenchBrowser
       reuse = ENV.fetch("TESTBENCH_BROWSER_REUSE", "off")
       raise "Invalid worker reuse mode" unless %w[off on].include?(reuse)
       ENV["SPECDRIVE_REUSE_WORKER"] = reuse == "on" ? "1" : "0"
+      cache = ENV["TESTBENCH_BROWSER_IMPORTMAP_CACHE"]
+      if cache
+        raise "Importmap cache experiment requires persistent Specdrive" unless selected == :specdrive && reuse == "on" && %w[off on].include?(cache)
+        # The pinned worker reads the legacy name directly.
+        ENV["DOMSTRIDE_IMPORTMAP_CACHE"] = cache == "on" ? "1" : "0"
+      end
+      prefetch = ENV["TESTBENCH_BROWSER_QUERY_PREFETCH"]
+      if prefetch
+        raise "Prefetch experiment requires persistent Specdrive without Importmap cache" unless selected == :specdrive && reuse == "on" && cache.nil? && %w[off on].include?(prefetch)
+        ENV["DOMSTRIDE_IMPORTMAP_CACHE"] = "0"
+      end
       # Register the same adapter as the canonical driver with explicit options.
       Capybara.register_driver(:specdrive) do |app|
         Specdrive::CapybaraAdapter::Driver.new(app, engine: "jsdom31", runtime: "node",
-          assets: "bundle", clock: "real", settling: "checkpoint", query_prefetch: false, bundle_cache: "off")
+          assets: "bundle", clock: "real", settling: "checkpoint", query_prefetch: prefetch == "on", bundle_cache: "off", profile: !cache.nil? || !prefetch.nil?)
       end
     elsif selected == :specdrive
       raise "Specdrive requires the isolated browser experiment"
@@ -42,6 +53,8 @@ module TestbenchBrowser
       details["diagnostics"] = diagnostics
       details["worker_pid"] = driver.worker.worker_pid
       details["reuse"] = ENV.fetch("TESTBENCH_BROWSER_REUSE", "off")
+      details["importmap_cache"] = ENV["TESTBENCH_BROWSER_IMPORTMAP_CACHE"] if ENV["TESTBENCH_BROWSER_IMPORTMAP_CACHE"]
+      details["query_prefetch"] = ENV["TESTBENCH_BROWSER_QUERY_PREFETCH"] if ENV["TESTBENCH_BROWSER_QUERY_PREFETCH"]
       unless diagnostics["engine"] == "jsdom31" && diagnostics["assets"] == "bundle" && diagnostics["worker_started"]
         raise "Unexpected Specdrive runtime evidence"
       end
