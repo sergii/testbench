@@ -70,3 +70,5 @@ Persisted setup experiment: `bin/benchmark-fixtures 1000 3`. See [fixtures exper
 TestProf recipe comparisons: `bin/benchmark-recipes 1000 3`. See [TestProf recipes](docs/testprof-recipes.md).
 
 Ruby runtime experiment: `bin/benchmark-runtime synthetic-db 1000 3`. See [YJIT and GC measurements](docs/ruby-runtime.md).
+
+Runtime tuning: `bin/benchmark-runtime-tuning heap_init fast 100 3`. See [GC, Bootsnap and jemalloc experiments](docs/runtime-tuning.md).

@@ -5,6 +5,7 @@ require "open3"
 require "rbconfig"
 require "time"
 require "securerandom"
+require_relative "runtime_tuning"
 
 module Testbench
   module Benchmark
@@ -153,6 +154,7 @@ module Testbench
       command = ["bin/test", options[:workload], "--seed", options[:seed].to_s, "--format", "json", "--out", report_path]
       env = { "TESTBENCH_EXAMPLES" => options[:examples]&.to_s, "TESTBENCH_FACTORY_STRATEGY" => options[:factory_strategy], "TESTBENCH_SETUP_STRATEGY" => options[:setup_strategy], "TESTBENCH_RECIPE_STRATEGY" => options[:recipe_strategy] }
       runtime_path = File.join(directory, "#{label}.runtime.json")
+      env.merge!(RuntimeTuning.child_env(options[:tuning], options[:tuning_arm], directory, jemalloc_path: options[:jemalloc_path])) if options[:tuning]
       if options[:yjit]
         env["TESTBENCH_RUNTIME_REPORT"] = runtime_path
         env["TESTBENCH_YJIT_MODE"] = options[:yjit]
@@ -161,6 +163,11 @@ module Testbench
       else
         env["TESTBENCH_RUNTIME_REPORT"] = nil
         env["TESTBENCH_YJIT_MODE"] = nil
+      end
+      if !options[:tuning]
+        env["TESTBENCH_TUNING"] = nil
+        env["TESTBENCH_BOOTSNAP"] = nil
+        env["TESTBENCH_BOOTSNAP_CACHE"] = nil
       end
       result = execute(command, log_path: log_path, timeout: options[:timeout], env: env)
       report = File.file?(report_path) ? JSON.parse(File.read(report_path)) : {}
@@ -188,6 +195,10 @@ module Testbench
           result["valid"] = false
           warn "Missing or inconsistent RSpec runtime evidence in #{label}"
         end
+      end
+      if options[:tuning] && !RuntimeTuning.evidence_valid?(options[:tuning], options[:tuning_arm], result.dig("runtime", "tuning_evidence"), jemalloc_path: options[:jemalloc_path])
+        result["valid"] = false
+        warn "Missing or inconsistent tuning evidence in #{label}"
       end
       result["example_ids_sha256"] = Digest::SHA256.hexdigest(JSON.generate(report.fetch("examples", []).map { |example| example.fetch("id") }.sort)) if result["valid"]
       result["examples_per_second"] = summary["example_count"] / result["wall_seconds"] if result["valid"]
@@ -220,6 +231,9 @@ module Testbench
         o.on("--factory-strategy NAME", %w[create build build_stubbed]) { |v| options[:factory_strategy] = v }
         o.on("--setup-strategy NAME", %w[per_example shared_graph yaml_fixtures]) { |v| options[:setup_strategy] = v }
         o.on("--recipe-strategy NAME", %w[let_per_example let_it_be explicit_associations factory_default]) { |v| options[:recipe_strategy] = v }
+        o.on("--tuning NAME", RuntimeTuning::EXPERIMENTS) { |v| options[:tuning] = v }
+        o.on("--tuning-arm NAME", RuntimeTuning::ARMS) { |v| options[:tuning_arm] = v }
+        o.on("--jemalloc-path PATH") { |v| options[:jemalloc_path] = v }
         o.on("--yjit MODE", %w[on off]) { |v| options[:yjit] = v }
         o.on("--examples N", Integer) { |v| options[:examples] = v }
         o.on("--runs N", Integer) { |v| options[:runs] = v }
@@ -263,7 +277,23 @@ module Testbench
         raise Error, "YJIT mode is supported only for fast, synthetic-unit, synthetic-db and synthetic-factories" unless %w[fast synthetic-unit synthetic-db synthetic-factories].include?(options[:workload])
         raise Error, "Unset RUBYOPT and RUBY_YJIT_ENABLE for explicit runtime experiments" if ENV.key?("RUBYOPT") || ENV.key?("RUBY_YJIT_ENABLE")
       end
+      bootsnap_bundle = File.basename(ENV.fetch("BUNDLE_GEMFILE", "Gemfile")) == "Gemfile.bootsnap"
+      if options[:tuning]
+        raise Error, "Tuning requires explicit YJIT off and a control/candidate arm" unless options[:yjit] == "off" && RuntimeTuning::ARMS.include?(options[:tuning_arm])
+        raise Error, "Unset external GC and allocator overrides" if ENV.keys.any? { |key| key.start_with?("RUBY_GC_") || %w[LD_PRELOAD MALLOC_CONF TESTBENCH_BOOTSNAP TESTBENCH_BOOTSNAP_CACHE].include?(key) }
+        raise Error, "Bootsnap requires its matched bundle and Rails workload" unless bootsnap_bundle == (options[:tuning] == "bootsnap") && (options[:tuning] != "bootsnap" || options[:workload] != "synthetic-unit")
+        raise Error, "jemalloc requires Linux and a valid library path" if options[:tuning] == "jemalloc" && (!RUBY_PLATFORM.include?("linux") || !options[:jemalloc_path] || !File.file?(options[:jemalloc_path]))
+        raise Error, "Unexpected jemalloc path" if options[:tuning] != "jemalloc" && options[:jemalloc_path]
+      elsif options[:tuning_arm] || options[:jemalloc_path] || bootsnap_bundle
+        raise Error, "Tuning options and Bootsnap bundle require --tuning"
+      end
       metadata = environment
+      if options[:tuning]
+        metadata["tuning"] = options[:tuning]
+        metadata["tuning_arm"] = options[:tuning_arm]
+        metadata["bootsnap_lock_sha256"] = file_digest("Gemfile.bootsnap.lock") if bootsnap_bundle
+        metadata["jemalloc_sha256"] = Digest::SHA256.file(options[:jemalloc_path]).hexdigest if options[:jemalloc_path]
+      end
       metadata["requested_yjit"] = options[:yjit] if options[:yjit]
       if recipe
         metadata["recipe_strategy"] = options[:recipe_strategy]
@@ -364,6 +394,17 @@ module Testbench
               result.fetch("samples", []).any? &&
               result["samples"].all? { |sample| sample.dig("runtime", "yjit_enabled") == (mode == "on") }
             raise Error, "Missing actual RSpec YJIT evidence"
+          end
+        end
+      end
+      if baseline.dig("options", "tuning") || candidate.dig("options", "tuning")
+        [baseline, candidate].each do |result|
+          name = result.dig("options", "tuning")
+          arm = result.dig("options", "tuning_arm")
+          unless name == result.dig("environment", "tuning") && arm == result.dig("environment", "tuning_arm") &&
+              result.fetch("samples", []).any? &&
+              result["samples"].all? { |sample| RuntimeTuning.evidence_valid?(name, arm, sample.dig("runtime", "tuning_evidence"), jemalloc_path: result.dig("options", "jemalloc_path")) }
+            raise Error, "Missing actual runtime tuning evidence"
           end
         end
       end

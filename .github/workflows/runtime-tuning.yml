@@ -1,0 +1,50 @@
+name: Ruby runtime tuning experiment
+on:
+  pull_request:
+    paths:
+      - 'Gemfile.bootsnap'
+      - 'bin/benchmark-runtime-tuning'
+      - 'lib/testbench/runtime_tuning*.rb'
+      - '.github/workflows/runtime-tuning.yml'
+  workflow_dispatch:
+jobs:
+  tuning:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        tuning: [heap_init, heap_growth, bootsnap, jemalloc]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Install optional allocator
+        if: matrix.tuning == 'jemalloc'
+        run: sudo apt-get update && sudo apt-get install -y libjemalloc2
+      - name: Prepare baseline
+        run: |
+          bash -n bin/benchmark-runtime-tuning
+          bin/setup
+      - name: Paired runtime tuning
+        run: bin/benchmark-runtime-tuning ${{ matrix.tuning }} fast 100 3
+      - name: Verify application lock
+        run: git diff --exit-code -- Gemfile.lock
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-${{ matrix.tuning }}
+          path: |
+            benchmarks/results/**/result.json
+            benchmarks/results/**/samples.csv
+            benchmarks/results/**/*.rspec.json
+            benchmarks/results/**/*.runtime.json
+            benchmarks/results/**/*.log
+            benchmarks/results/*-pair-*.json
+          if-no-files-found: ignore
+      - name: Stop disposable CI database
+        if: always()
+        run: docker compose down -v
