@@ -6,17 +6,28 @@ module Testbench
     EXPECTED = { "selenium" => 15, "gherkin" => 11 }.freeze
     module_function
 
-    def valid_evidence?(mode, examples, evidence)
+    def expected_count(workload, examples = nil)
+      workload == "synthetic-browser" ? Integer(examples) : EXPECTED.fetch(workload)
+    end
+
+    def valid_evidence?(mode, examples, evidence, reuse: nil)
       return false unless MODES.include?(mode) && evidence.is_a?(Array)
       expected_driver = mode == "selenium" ? "selenium_chrome_headless" : "specdrive"
       expected_class = mode == "selenium" ? "Capybara::Selenium::Driver" : "Specdrive::CapybaraAdapter::Driver"
       ids = examples.map { |e| e.fetch("id") }.sort
-      evidence.map { |e| e.fetch("id") }.sort == ids && ids.any? && ids.uniq.size == ids.size &&
+      valid = evidence.map { |e| e.fetch("id") }.sort == ids && ids.any? && ids.uniq.size == ids.size &&
         evidence.all? do |row|
           row["driver"] == expected_driver && row["class"] == expected_class &&
             (mode == "selenium" || (row.dig("diagnostics", "engine") == "jsdom31" &&
               row.dig("diagnostics", "assets") == "bundle" && row.dig("diagnostics", "worker_started") == true))
         end
+      return false unless valid
+      return true if reuse.nil?
+      return false unless mode == "specdrive" && %w[off on].include?(reuse)
+      pids = evidence.map { |row| row["worker_pid"] }
+      evidence.all? { |row| row["reuse"] == reuse } &&
+        pids.all? { |pid| pid.is_a?(Integer) && pid.positive? } &&
+        pids.uniq.size == (reuse == "on" ? 1 : ids.size)
     end
 
     def compare(baseline, candidate)
@@ -31,7 +42,7 @@ module Testbench
       [baseline, candidate].each do |result|
         mode = result.dig("options", "browser_driver")
         unless result.dig("environment", "browser_driver") == mode &&
-          result["example_count"] == EXPECTED.fetch(result.dig("options", "workload")) &&
+          result["example_count"] == expected_count(result.dig("options", "workload"), result.dig("options", "examples")) &&
           result.fetch("samples", []).any? &&
           result["samples"].all? { |s| s["browser_evidence_valid"] == true }
           raise Benchmark::Error, "Missing successful full-suite browser evidence"

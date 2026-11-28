@@ -2,11 +2,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source bin/lib/environment.sh
-case "${1:-}" in --help|-h) printf 'Usage: bin/benchmark-browser [selenium|gherkin] [runs]\n'; exit 0 ;; esac
-[ "$#" -le 2 ] || die "Too many arguments."
+case "${1:-}" in --help|-h) printf 'Usage: bin/benchmark-browser [selenium|gherkin] [runs]\n       bin/benchmark-browser --reuse [selenium|gherkin|synthetic-browser] [runs] [examples]\n'; exit 0 ;; esac
+reuse=0
+if [ "${1:-}" = --reuse ]; then reuse=1; shift; fi
+[ "$#" -le 3 ] || die "Too many arguments."
 workload="${1:-selenium}"
 runs="${2:-3}"
-case "$workload" in selenium|gherkin) ;; *) die "Unsupported workload." ;; esac
+examples="${3:-100}"
+case "$workload" in selenium|gherkin) [ "$#" -le 2 ] || die "Unexpected example count." ;; synthetic-browser) [ "$reuse" = 1 ] || die "Use --reuse for synthetic browser workloads." ;; *) die "Unsupported workload." ;; esac
 [ -z "${BUNDLE_GEMFILE+x}" ] && [ -z "${RUBYOPT+x}" ] && [ -z "${RUBY_YJIT_ENABLE+x}" ] || die "Unset runtime overrides."
 if env | grep -E '^(DOMSTRIDE_|SPECDRIVE_|RUBY_GC_)' >/dev/null; then die "Unset engine and GC overrides."; fi
 required_ruby="$(tr -d '[:space:]' < .ruby-version)"
@@ -35,9 +38,31 @@ block() {
     --runs "$runs" --warmup 1 --timeout 600
 }
 # Full-suite compatibility is a gate; do not report partial runs as speedups.
-block selenium 1
-block specdrive 2
-block specdrive 3
-block selenium 4
-ruby lib/testbench/browser_comparison.rb "$base/$experiment-1-selenium/result.json" "$base/$experiment-2-specdrive/result.json" | tee "$base/$experiment-pair-1.json"
-ruby lib/testbench/browser_comparison.rb "$base/$experiment-4-selenium/result.json" "$base/$experiment-3-specdrive/result.json" | tee "$base/$experiment-pair-2.json"
+if [ "$reuse" = 1 ]; then
+  # Prove both original browser suites work in both reuse modes first.
+  for gate in selenium gherkin; do
+    bin/benchmark run --profile gate-selenium --run-id "$experiment-gate-$gate-selenium" --workload "$gate" --browser-driver selenium --runs 1 --warmup 0 --timeout 600
+    for mode in off on; do
+      bin/benchmark run --profile "gate-reuse-$mode" --run-id "$experiment-gate-$gate-$mode" --workload "$gate" --browser-driver specdrive --browser-reuse "$mode" --runs 1 --warmup 0 --timeout 600
+      bin/benchmark compare "$base/$experiment-gate-$gate-selenium/result.json" "$base/$experiment-gate-$gate-$mode/result.json" >/dev/null
+    done
+  done
+  reuse_block() {
+    args=(run --profile "reuse-$1" --run-id "$experiment-$2-$1" --workload "$workload" --browser-driver specdrive --browser-reuse "$1" --runs "$runs" --warmup 1 --timeout 7200)
+    if [ "$workload" = synthetic-browser ]; then args+=(--examples "$examples"); fi
+    bin/benchmark "${args[@]}"
+  }
+  reuse_block off 1
+  reuse_block on 2
+  reuse_block on 3
+  reuse_block off 4
+  ruby lib/testbench/worker_reuse_comparison.rb "$base/$experiment-1-off/result.json" "$base/$experiment-2-on/result.json" | tee "$base/$experiment-pair-1.json"
+  ruby lib/testbench/worker_reuse_comparison.rb "$base/$experiment-4-off/result.json" "$base/$experiment-3-on/result.json" | tee "$base/$experiment-pair-2.json"
+else
+  block selenium 1
+  block specdrive 2
+  block specdrive 3
+  block selenium 4
+  ruby lib/testbench/browser_comparison.rb "$base/$experiment-1-selenium/result.json" "$base/$experiment-2-specdrive/result.json" | tee "$base/$experiment-pair-1.json"
+  ruby lib/testbench/browser_comparison.rb "$base/$experiment-4-selenium/result.json" "$base/$experiment-3-specdrive/result.json" | tee "$base/$experiment-pair-2.json"
+fi

@@ -15,6 +15,9 @@ module TestbenchBrowser
   def configure!
     if ENV["TESTBENCH_BROWSER_REPORT"]
       require "specdrive/capybara"
+      reuse = ENV.fetch("TESTBENCH_BROWSER_REUSE", "off")
+      raise "Invalid worker reuse mode" unless %w[off on].include?(reuse)
+      ENV["SPECDRIVE_REUSE_WORKER"] = reuse == "on" ? "1" : "0"
       # Register the same adapter as the canonical driver with explicit options.
       Capybara.register_driver(:specdrive) do |app|
         Specdrive::CapybaraAdapter::Driver.new(app, engine: "jsdom31", runtime: "node",
@@ -37,6 +40,8 @@ module TestbenchBrowser
     if expected == :specdrive
       diagnostics = driver.diagnostics.transform_keys(&:to_s)
       details["diagnostics"] = diagnostics
+      details["worker_pid"] = driver.worker.worker_pid
+      details["reuse"] = ENV.fetch("TESTBENCH_BROWSER_REUSE", "off")
       unless diagnostics["engine"] == "jsdom31" && diagnostics["assets"] == "bundle" && diagnostics["worker_started"]
         raise "Unexpected Specdrive runtime evidence"
       end

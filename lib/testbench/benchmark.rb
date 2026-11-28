@@ -10,7 +10,7 @@ require_relative "runtime_tuning"
 module Testbench
   module Benchmark
     ROOT = File.expand_path("../..", __dir__)
-    SYNTHETIC_WORKLOADS = %w[synthetic-unit synthetic-db synthetic-factories synthetic-requests synthetic-factory-strategies synthetic-persisted-setup synthetic-testprof-recipes].freeze
+    SYNTHETIC_WORKLOADS = %w[synthetic-unit synthetic-db synthetic-factories synthetic-requests synthetic-factory-strategies synthetic-persisted-setup synthetic-testprof-recipes synthetic-browser].freeze
     WORKLOADS = (%w[all fast unit models requests queries services jobs rack selenium gherkin] + SYNTHETIC_WORKLOADS).freeze
     class Error < StandardError; end
 
@@ -171,6 +171,7 @@ module Testbench
       end
       browser_report = File.join(directory, "#{label}.browser.jsonl")
       env["TESTBENCH_BROWSER_DRIVER"] = options[:browser_driver]
+      env["TESTBENCH_BROWSER_REUSE"] = options[:browser_reuse]
       env["TESTBENCH_BROWSER_REPORT"] = options[:browser_driver] ? browser_report : nil
       result = execute(command, log_path: log_path, timeout: options[:timeout], env: env)
       report = File.file?(report_path) ? JSON.parse(File.read(report_path)) : {}
@@ -211,8 +212,8 @@ module Testbench
       if options[:browser_driver]
         require_relative "browser_comparison"
         evidence = File.file?(browser_report) ? File.readlines(browser_report).map { |line| JSON.parse(line) } : []
-        result["browser_evidence_valid"] = BrowserComparison.valid_evidence?(options[:browser_driver], report.fetch("examples", []), evidence) &&
-          summary["example_count"] == BrowserComparison::EXPECTED.fetch(options[:workload])
+        result["browser_evidence_valid"] = BrowserComparison.valid_evidence?(options[:browser_driver], report.fetch("examples", []), evidence, reuse: options[:browser_reuse]) &&
+          summary["example_count"] == BrowserComparison.expected_count(options[:workload], options[:examples])
         result["browser_report"] = File.basename(browser_report)
         result["valid"] &&= result["browser_evidence_valid"]
         warn "Browser evidence or full suite count mismatch in #{label}" unless result["browser_evidence_valid"]
@@ -252,6 +253,7 @@ module Testbench
         o.on("--tuning-arm NAME", RuntimeTuning::ARMS) { |v| options[:tuning_arm] = v }
         o.on("--jemalloc-path PATH") { |v| options[:jemalloc_path] = v }
         o.on("--yjit MODE", %w[on off]) { |v| options[:yjit] = v }
+        o.on("--browser-reuse MODE", %w[on off]) { |v| options[:browser_reuse] = v }
         o.on("--browser-driver NAME", %w[selenium specdrive]) { |v| options[:browser_driver] = v }
         o.on("--examples N", Integer) { |v| options[:examples] = v }
         o.on("--runs N", Integer) { |v| options[:runs] = v }
@@ -307,15 +309,17 @@ module Testbench
       end
       browser_bundle = File.basename(ENV.fetch("BUNDLE_GEMFILE", "Gemfile")) == "Gemfile.browser"
       if options[:browser_driver]
-        raise Error, "Browser comparison requires matched bundle and full browser workload" unless browser_bundle && %w[selenium gherkin].include?(options[:workload])
+        raise Error, "Browser comparison requires matched bundle and full browser workload" unless browser_bundle && %w[selenium gherkin synthetic-browser].include?(options[:workload])
         raise Error, "Browser comparison does not mix other tuning modes" if options[:yjit] || options[:tuning]
         raise Error, "Unset Specdrive overrides" if ENV.keys.any? { |key| key.start_with?("DOMSTRIDE_", "SPECDRIVE_") }
-      elsif browser_bundle
+        raise Error, "Worker reuse requires Specdrive" if options[:browser_reuse] && options[:browser_driver] != "specdrive"
+      elsif browser_bundle || options[:browser_reuse] || options[:workload] == "synthetic-browser"
         raise Error, "Browser bundle requires --browser-driver"
       end
       metadata = environment
       if options[:browser_driver]
         metadata["browser_driver"] = options[:browser_driver]
+        metadata["browser_reuse"] = options[:browser_reuse] if options[:browser_reuse]
         metadata["browser_lock_sha256"] = file_digest("Gemfile.browser.lock")
         metadata["specdrive_commit"] = File.read(File.join(ROOT, "Gemfile.browser.lock"))[/^  revision: ([a-f0-9]{40})$/, 1]
         metadata["node_version"] = capture("node", "--version")
