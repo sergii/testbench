@@ -76,3 +76,5 @@ Runtime tuning: `bin/benchmark-runtime-tuning heap_init fast 100 3`. See [GC, Bo
 Parallel RSpec scaling: `bin/benchmark-parallel --workload synthetic-db --examples 1000 --runs 3`. See [parallel experiment](docs/parallel-experiment.md).
 
 Compare full CRM browser workloads: `bin/benchmark-browser selenium 3` and `bin/benchmark-browser gherkin 3`. See [Specdrive comparison](docs/specdrive-comparison.md).
+
+Worker reuse experiment (full compatibility gate first): `bin/benchmark-browser --reuse synthetic-browser 3 100`. See [worker reuse methodology](docs/specdrive-worker-reuse.md).
