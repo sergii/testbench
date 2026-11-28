@@ -5,7 +5,7 @@ source bin/lib/environment.sh
 
 usage() {
   cat <<'HELP'
-Usage: bin/test [all|unit|models|requests|queries|rack|selenium|gherkin|fast] [RSpec arguments]
+Usage: bin/test [all|unit|models|requests|queries|services|jobs|rack|selenium|gherkin|fast] [RSpec arguments]
        bin/test [RSpec path or options]
 
   all       Entire suite (default), including Selenium and Turnip
@@ -13,6 +13,8 @@ Usage: bin/test [all|unit|models|requests|queries|rack|selenium|gherkin|fast] [R
   models    ActiveRecord model tests
   requests  HTTP request tests
   queries   SQL query specs
+  services  Transactional service specs
+  jobs      ActiveJob specs
   rack      Non-JavaScript system specs
   selenium  Native RSpec Selenium headless Chrome specs
   gherkin   Turnip Gherkin features (Selenium)
@@ -38,6 +40,8 @@ case "${1:-}" in
   models) shift; set -- spec/models "$@" ;;
   requests) shift; set -- spec/requests "$@" ;;
   queries) shift; set -- spec/queries "$@" ;;
+  services) shift; set -- spec/services "$@" ;;
+  jobs) shift; set -- spec/jobs "$@" ;;
   rack) shift; set -- spec/system --tag '~js' "$@" ;;
   selenium) shift; set -- spec/system --tag js "$@" ;;
   gherkin) shift; set -- spec/features "$@" ;;

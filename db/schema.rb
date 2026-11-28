@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_000004) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_28_000005) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -22,6 +22,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000004) do
     t.datetime "updated_at", null: false
     t.index ["company_id", "created_at"], name: "index_activities_on_company_id_and_created_at"
     t.index ["company_id"], name: "index_activities_on_company_id"
+  end
+
+  create_table "audit_events", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "company_id", null: false
+    t.bigint "user_id"
+    t.string "event_type", null: false
+    t.string "subject_type", null: false
+    t.bigint "subject_id", null: false
+    t.jsonb "details", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id"], name: "index_audit_events_on_company_id"
+    t.index ["organization_id", "created_at"], name: "index_audit_events_on_organization_id_and_created_at"
+    t.index ["organization_id"], name: "index_audit_events_on_organization_id"
+    t.index ["subject_type", "subject_id"], name: "index_audit_events_on_subject_type_and_subject_id"
+    t.index ["user_id"], name: "index_audit_events_on_user_id"
+    t.check_constraint "jsonb_typeof(details) = 'object'::text", name: "audit_events_details_object"
   end
 
   create_table "companies", force: :cascade do |t|
@@ -73,7 +91,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000004) do
     t.datetime "updated_at", null: false
     t.index ["organization_id", "key"], name: "index_custom_field_definitions_on_organization_id_and_key", unique: true
     t.index ["organization_id"], name: "index_custom_field_definitions_on_organization_id"
-    t.check_constraint "field_type::text = ANY (ARRAY['text'::character varying, 'integer'::character varying, 'boolean'::character varying]::text[])", name: "custom_field_definitions_valid_type"
+    t.check_constraint "field_type::text = ANY (ARRAY['text'::character varying::text, 'integer'::character varying::text, 'boolean'::character varying::text])", name: "custom_field_definitions_valid_type"
   end
 
   create_table "deals", force: :cascade do |t|
@@ -119,6 +137,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000004) do
     t.index ["organization_id"], name: "index_tags_on_organization_id"
   end
 
+  create_table "task_reminders", force: :cascade do |t|
+    t.bigint "task_id", null: false
+    t.date "reminder_on", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["task_id", "reminder_on"], name: "index_task_reminders_on_task_id_and_reminder_on", unique: true
+    t.index ["task_id"], name: "index_task_reminders_on_task_id"
+  end
+
   create_table "tasks", force: :cascade do |t|
     t.bigint "company_id", null: false
     t.string "title", null: false
@@ -145,6 +172,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000004) do
   end
 
   add_foreign_key "activities", "companies"
+  add_foreign_key "audit_events", "companies", column: ["organization_id", "company_id"], primary_key: ["organization_id", "id"]
+  add_foreign_key "audit_events", "organizations"
+  add_foreign_key "audit_events", "users", on_delete: :nullify
   add_foreign_key "companies", "organizations"
   add_foreign_key "company_tags", "companies", column: ["organization_id", "company_id"], primary_key: ["organization_id", "id"]
   add_foreign_key "company_tags", "organizations"
@@ -155,5 +185,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000004) do
   add_foreign_key "memberships", "organizations"
   add_foreign_key "memberships", "users"
   add_foreign_key "tags", "organizations"
+  add_foreign_key "task_reminders", "tasks"
   add_foreign_key "tasks", "companies"
 end

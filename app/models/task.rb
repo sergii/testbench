@@ -1,5 +1,6 @@
 class Task < ApplicationRecord
   belongs_to :company
+  has_many :task_reminders, dependent: :destroy
   enum :priority, { low: "low", normal: "normal", high: "high" }, validate: true
   enum :status, { pending: "pending", completed: "completed" }, validate: true
   validates :title, :due_on, presence: true

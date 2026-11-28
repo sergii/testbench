@@ -107,3 +107,18 @@ end
 step "the account should have the tag :name" do |name|
   expect(@company.tags.reload.pluck(:name)).to include(name)
 end
+
+step "an account with a prospect deal ready for auditing" do
+  @company = create(:company)
+  @audited_deal = create(:deal, company: @company)
+end
+
+step "I mark the audited deal as won" do
+  select "Won", from: "Stage for #{@audited_deal.title}"
+  click_button "Update stage"
+  expect(page).to have_content("Deal updated.")
+end
+
+step "I open the audit history" do
+  click_link "Audit history"
+end

@@ -42,3 +42,5 @@ Initial application and correctness suite; Gemfile.lock and db/schema.rb are ver
 See [macOS setup and troubleshooting](docs/local-setup.md). The Chrome 158 compatibility reset is documented in [browser baseline](docs/browser-baseline.md).
 
 See [Tags and custom fields](docs/classification.md) for data model and tenant constraints.
+
+See [Audit and jobs](docs/audit-jobs.md) for transactional auditing and reminder job semantics.

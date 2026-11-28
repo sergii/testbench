@@ -18,7 +18,7 @@ class TasksController < ApplicationController
     task = current_organization.tasks.find(params[:id])
     return head :unprocessable_content unless params.dig(:task, :status) == "completed"
 
-    task.complete!
+    TaskCompletion.new(task: task, membership: current_membership).call
     redirect_to task.company, status: :see_other, notice: "Task completed."
   end
 end

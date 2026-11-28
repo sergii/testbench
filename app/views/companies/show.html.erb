@@ -27,13 +27,14 @@
     <article id="<%= dom_id(task) %>" class="activity">
       <strong><%= task.title %></strong>
       <p><%= task.priority.humanize %> · <%= task.due_on %> · <%= task.status.humanize %></p>
+      <p>Reminders: <%= task.task_reminders.count %></p>
       <% if task.pending? %>
         <%= button_to "Complete task", task_path(task), method: :patch, params: { task: { status: "completed" } } %>
       <% end %>
     </article>
   <% end %>
 </section>
-<p><%= link_to "Pipeline report", pipeline_report_path %></p>
+<p><%= link_to "Pipeline report", pipeline_report_path %> · <%= link_to "Audit history", company_audit_events_path(@company) %></p>
 
 <section class="panel">
   <h2>Tags</h2>
