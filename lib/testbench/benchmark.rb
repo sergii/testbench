@@ -244,7 +244,7 @@ module Testbench
         [key, { "baseline" => a, "candidate" => b }] unless a == b
       end.to_h
       { "baseline_median_seconds" => old, "candidate_median_seconds" => new,
-        "speedup" => old / new, "time_reduction_percent" => (1 - new / old) * 100,
+        "speedup" => old.to_f / new, "time_reduction_percent" => (1 - new.to_f / old) * 100,
         "environment_differences" => changes,
         "warning" => "Inspect environment differences and change one factor at a time; comparison does not establish causality." }
     end
