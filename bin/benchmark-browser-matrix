@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+if [ "${1:-}" = --help ]; then
+  printf 'Usage: bin/benchmark-browser-matrix [examples=100] [runs=3]\n'
+  exit 0
+fi
+[ "$#" -le 2 ] || die "Too many arguments."
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+activate_ruby || die "Run bin/setup first."
+guard_local_database
+[ "${TESTBENCH_DB_PORT:-55432}" = 55432 ] || die "Use the ordinary baseline database."
+[ -z "${BUNDLE_GEMFILE+x}" ] && [ -z "${RUBYOPT+x}" ] && [ -z "${RUBY_YJIT_ENABLE+x}" ] || die "Unset runtime overrides."
+if env | grep -E '^(DOMSTRIDE_|SPECDRIVE_|RUBY_GC_|TESTBENCH_PARALLEL_DB)' >/dev/null; then die "Unset experimental overrides."; fi
+has node && has npm || die "Node 22 and npm required."
+node -e 'if (Number(process.versions.node.split(".")[0]) !== 22) process.exit(1)' || die "Use Node 22."
+export BUNDLE_GEMFILE="$PWD/Gemfile.browser_matrix"
+cp Gemfile.lock Gemfile.browser_matrix.lock
+BUNDLE_FROZEN=false bundle install
+ruby -rbundler -e '
+  a,b = ARGV.map { |p| Bundler::LockfileParser.new(Bundler.read_file(p)).specs.map { |s| [s.name,s.version.to_s,s.platform.to_s] } }
+  abort "Baseline dependencies changed" unless (a-b).empty? && (b-a).map(&:first).uniq.sort == ["rails-jsdom", "specdrive"]
+' Gemfile.lock Gemfile.browser_matrix.lock
+export BUNDLE_FROZEN=true
+bundle exec specdrive setup
+bundle exec specdrive doctor
+if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+exec ruby lib/testbench/browser_matrix.rb "${1:-100}" "${2:-3}"
