@@ -16,8 +16,12 @@ module TestbenchBrowser
     if ENV["TESTBENCH_BROWSER_REPORT"]
       require "specdrive/capybara"
       reuse = ENV.fetch("TESTBENCH_BROWSER_REUSE", "off")
-      raise "Invalid worker reuse mode" unless %w[off on].include?(reuse)
-      ENV["SPECDRIVE_REUSE_WORKER"] = reuse == "on" ? "1" : "0"
+      raise "Invalid worker reuse mode" unless %w[off on default].include?(reuse)
+      if reuse == "default"
+        raise "Default gate must not have reuse overrides" if ENV.key?("SPECDRIVE_REUSE_WORKER") || ENV.key?("DOMSTRIDE_REUSE_WORKER")
+      else
+        ENV["SPECDRIVE_REUSE_WORKER"] = reuse == "on" ? "1" : "0"
+      end
       # Register the same adapter as the canonical driver with explicit options.
       Capybara.register_driver(:specdrive) do |app|
         Specdrive::CapybaraAdapter::Driver.new(app, engine: "jsdom31", runtime: "node",
