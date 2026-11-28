@@ -58,3 +58,7 @@ Synthetic workloads: `bin/benchmark run --profile baseline --workload synthetic-
 Compare default PostgreSQL disk storage with isolated tmpfs: `bin/benchmark-storage synthetic-db 1000 3`. See [storage experiment](docs/storage-experiment.md). The development database on port 55432 is preserved.
 
 Single-setting tuning on disposable disk databases: `bin/benchmark-storage --setting fsync synthetic-db 1000 3`. See [tuning experiment](docs/tuning-experiment.md). Never apply reduced durability settings to production.
+
+## Profiling
+
+Use `bin/profile setup` then `bin/profile sql fast` or `bin/profile factory synthetic-factories 100`. Profiling runs use a separate bundle and are not headline benchmarks. See [TestProf profiling](docs/testprof.md).
