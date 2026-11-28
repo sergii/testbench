@@ -7,7 +7,7 @@
     <%= form_with model: [@company, @note], class: "stack", multipart: true do |f| %>
       <%= f.label :body, "Note body" %><%= f.text_area :body, required: true %>
       <%= label_tag "note_deal_id", "Related deal" %>
-      <%= collection_select :note, :deal_id, @company.deals.order(:title), :id, :title, { include_blank: "Company note", selected: params.dig(:note, :deal_id) }, id: "note_deal_id" %>
+      <%= select_tag "note[deal_id]", options_from_collection_for_select(@company.deals.order(:title), :id, :title, params.dig(:note, :deal_id)), include_blank: "Company note", id: "note_deal_id" %>
       <%= f.label :document, "Document" %><%= f.file_field :document, accept: ".txt,.pdf,.png,.jpg,.jpeg" %>
       <%= f.submit "Create note" %>
     <% end %>

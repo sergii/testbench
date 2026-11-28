@@ -26,10 +26,11 @@ RSpec.describe "Transactional CRM audit" do
   end
 
   it "rolls back the stage when auditing fails" do
-    # Use a savepoint so the deliberately rescued failure rolls back inside the example transaction.
+    # Materialize the fixture before the service starts its rollback boundary.
+    deal
     allow_any_instance_of(AuditEvent).to receive(:save!).and_raise(ActiveRecord::RecordInvalid.new(AuditEvent.new))
     expect do
-      Deal.transaction(requires_new: true) { DealStageChange.new(deal: deal, membership: membership).call("won") }
+      DealStageChange.new(deal: deal, membership: membership).call("won")
     end.to raise_error(ActiveRecord::RecordInvalid)
     expect(deal.reload).to be_prospect
   end

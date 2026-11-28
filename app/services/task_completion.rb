@@ -9,7 +9,7 @@ class TaskCompletion
       raise ActiveRecord::RecordNotFound
     end
 
-    @task.with_lock do
+    @task.with_lock(requires_new: true) do
       if @task.pending?
         @task.update!(status: :completed, completed_at: Time.current)
         @task.company.audit_events.create!(
