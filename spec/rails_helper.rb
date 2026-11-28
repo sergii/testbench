@@ -7,6 +7,14 @@ require "rspec/rails"
 require "capybara/rspec"
 require "selenium-webdriver"
 
+if ENV["TESTBENCH_PROFILE"] == "1"
+  require "test_prof"
+  TestProf.configure do |config|
+    config.output_dir = ENV.fetch("TESTBENCH_PROFILE_DIR")
+    config.color = false
+  end
+end
+
 require_relative "support/chrome_reset"
 require_relative "support/tenant_context"
 

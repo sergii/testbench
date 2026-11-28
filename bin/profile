@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+
+usage() {
+  cat <<'HELP'
+Usage: bin/profile setup
+       bin/profile [factory|factory-json|factory-flame|sql|factory-events|doctor|setup-time] [workload] [examples]
+Default workload: fast. Synthetic profiles default to 100 examples.
+Run bin/setup once before profiling. Reports are saved under benchmarks/profiles.
+HELP
+}
+case "${1:-}" in ""|--help|-h) usage; exit 0 ;; esac
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+activate_ruby || die "Run bin/setup first."
+guard_local_database
+[ "${TESTBENCH_DB_PORT:-55432}" = 55432 ] || die "Profiling uses the ordinary baseline database."
+export BUNDLE_GEMFILE="$PWD/Gemfile.profile" RAILS_ENV=test
+unset TESTBENCH_PROFILE TESTBENCH_PROFILE_DIR
+
+verify_lock() {
+  ruby -rbundler -e '
+    baseline, profile = ARGV.map do |path|
+      Bundler::LockfileParser.new(Bundler.read_file(path)).specs.map { |s| [s.name, s.version.to_s, s.platform.to_s] }.sort
+    end
+    expected = [["test-prof", "1.6.4", "ruby"]]
+    abort "Profiling bundle changed baseline dependencies" unless (baseline - profile).empty? && (profile - baseline) == expected
+  ' Gemfile.lock Gemfile.profile.lock
+}
+
+if [ "$1" = setup ]; then
+  [ "$#" = 1 ] || die "Usage: bin/profile setup"
+  if [ ! -f Gemfile.profile.lock ] || ! verify_lock || ! bundle check >/dev/null 2>&1; then
+    # Seed from the locked application dependencies, not a fresh resolution.
+    cp Gemfile.lock Gemfile.profile.lock
+    BUNDLE_FROZEN=false bundle install
+  fi
+  verify_lock
+  printf 'Profiling bundle ready. Application Gemfile.lock unchanged.\n'
+  exit 0
+fi
+
+[ "$#" -le 3 ] || die "Too many arguments."
+profiler="$1"
+workload="${2:-fast}"
+examples="${3:-100}"
+case "$workload" in
+  fast|models|requests|queries|services|jobs|rack|selenium|gherkin|all|synthetic-db|synthetic-factories|synthetic-requests) ;;
+  *) die "Choose a Rails-backed workload." ;;
+esac
+case "$examples" in ''|*[!0-9]*) die "Invalid example count." ;; esac
+[ "$examples" -ge 1 ] && [ "$examples" -le 10000 ] || die "Examples must be 1..10000."
+[ -f Gemfile.profile.lock ] || die "Run bin/profile setup first."
+verify_lock
+bundle check >/dev/null || die "Run bin/profile setup first."
+
+# Never combine profilers or enable automatic source-file stamping.
+unset FPROF FPROF_VARS FDOC FDOC_STAMP EVENT_PROF EVENT_PROF_STAMP EVENT_PROF_FORMAT RD_PROF RD_PROF_STAMP TAG_PROF TPS_PROF TEST_STACK_PROF TEST_RUBY_PROF TEST_MEM_PROF TEST_VERNIER TEST_PROF_REPORT
+case "$profiler" in
+  factory) export FPROF=1 ;;
+  factory-json) export FPROF=json ;;
+  factory-flame) export FPROF=flamegraph ;;
+  sql) export EVENT_PROF=sql.active_record EVENT_PROF_EXAMPLES=1 EVENT_PROF_TOP=10 ;;
+  factory-events) export EVENT_PROF=factory.create EVENT_PROF_EXAMPLES=1 EVENT_PROF_TOP=10 ;;
+  doctor) export FDOC=1 ;;
+  setup-time) export RD_PROF=1 RD_PROF_TOP=10 RD_PROF_LET_TOP=10 ;;
+  *) usage; die "Unknown profiler." ;;
+esac
+
+export TESTBENCH_PROFILE=1 TESTBENCH_EXAMPLES="$examples"
+export TESTBENCH_PROFILE_DIR="$PWD/benchmarks/profiles/$(date -u +%Y%m%dT%H%M%S)-$profiler-$workload-$$"
+mkdir -p "$PWD/benchmarks/profiles"
+mkdir "$TESTBENCH_PROFILE_DIR"
+printf 'Profiler: %s\nWorkload: %s\nGit: %s\nSeed: %s\nSynthetic example count: %s\n' \
+  "$profiler" "$workload" "$(git rev-parse HEAD)" "${TESTBENCH_SEED:-12345}" "$examples" > "$TESTBENCH_PROFILE_DIR/metadata.txt"
+cp Gemfile.profile.lock "$TESTBENCH_PROFILE_DIR/dependencies.lock"
+printf 'Reports: %s\n' "$TESTBENCH_PROFILE_DIR"
+bin/test "$workload" --format json --out "$TESTBENCH_PROFILE_DIR/rspec.json" 2>&1 | tee "$TESTBENCH_PROFILE_DIR/profile.log"

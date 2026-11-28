@@ -212,6 +212,7 @@ module Testbench
       elsif options[:examples]
         raise Error, "--examples is only valid for synthetic workloads"
       end
+      raise Error, "Profiling is not permitted in timed benchmarks" if ENV["TESTBENCH_PROFILE"] == "1" || File.basename(ENV.fetch("BUNDLE_GEMFILE", "Gemfile")) == "Gemfile.profile"
       metadata = environment
       raise Error, "PostgreSQL not available. Run bin/setup first." if !%w[unit synthetic-unit].include?(options[:workload]) && metadata["postgres"].nil?
       run_id = options[:run_id] || "#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{options[:profile]}-#{SecureRandom.hex(3)}"
