@@ -5,7 +5,7 @@ require "securerandom"
 module Testbench
   module BrowserMatrix
     MODES = %w[selenium specdrive rails-jsdom].freeze
-    NATIVE_MODES = %w[specdrive native-real native-optimized rails-jsdom].freeze
+    NATIVE_MODES = %w[specdrive specdrive-optimized native-real native-optimized rails-jsdom].freeze
     module_function
 
     def run(examples, runs, suite = "original")

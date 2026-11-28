@@ -14,6 +14,7 @@ module NativeCrmScenario
     browser.click('input[type="submit"][value="Sign in"]')
     browser.text('[role="status"]', "Signed in.")
     browser.click("a[href=#{routes.new_company_path.to_json}]")
+    browser.text("h1", "New company")
     name = "Benchmark customer #{index}"
     browser.fill('input[name="company[name]"]', name)
     browser.click('input[type="submit"][value="Create Company"]')
