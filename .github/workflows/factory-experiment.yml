@@ -1,0 +1,35 @@
+name: FactoryBot strategy experiment
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/workloads/factory_strategies_spec.rb'
+      - 'bin/benchmark-factories'
+      - 'lib/testbench/factory_comparison.rb'
+      - '.github/workflows/factory-experiment.yml'
+  workflow_dispatch:
+jobs:
+  strategies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Prepare baseline
+        run: |
+          bash -n bin/benchmark-factories
+          bin/setup
+      - name: Compare strategies
+        run: bin/benchmark-factories 1000 3
+      - name: Upload raw reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-strategy-results
+          path: benchmarks/results/
+          if-no-files-found: ignore
+      - name: Stop disposable CI database
+        if: always()
+        run: docker compose down -v

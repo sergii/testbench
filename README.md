@@ -62,3 +62,5 @@ Single-setting tuning on disposable disk databases: `bin/benchmark-storage --set
 ## Profiling
 
 Use `bin/profile setup` then `bin/profile sql fast` or `bin/profile factory synthetic-factories 100`. Profiling runs use a separate bundle and are not headline benchmarks. See [TestProf profiling](docs/testprof.md).
+
+Factory strategy experiment: `bin/benchmark-factories 1000 3`. See [factory strategies](docs/factory-strategies.md) and [first tmpfs results](docs/tmpfs-results.md).

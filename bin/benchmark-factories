@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+case "${1:-}" in
+  --help|-h) printf 'Usage: bin/benchmark-factories [examples] [runs]\n'; exit 0 ;;
+esac
+[ "$#" -le 2 ] || die "Too many arguments."
+examples="${1:-1000}"
+runs="${2:-3}"
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+activate_ruby || die "Run bin/setup first."
+guard_local_database
+[ "${TESTBENCH_DB_PORT:-55432}" = 55432 ] || die "Use the ordinary baseline database."
+[ -z "${COMPOSE_FILE:-}" ] && [ -z "${COMPOSE_PROJECT_NAME:-}" ] || die "Unset custom Compose overrides."
+experiment="factory-$(date -u +%Y%m%dT%H%M%S)-$$"
+base="$PWD/benchmarks/results"
+block() {
+  bin/benchmark run --profile "factory-$1" --run-id "$experiment-$2-$1" \
+    --workload synthetic-factory-strategies --factory-strategy "$1" \
+    --examples "$examples" --runs "$runs" --warmup 1 --timeout 1800
+}
+# Two independent ABBA comparisons against the same create strategy.
+for candidate in build build_stubbed; do
+  block create "$candidate-1"
+  block "$candidate" "$candidate-2"
+  block "$candidate" "$candidate-3"
+  block create "$candidate-4"
+  ruby lib/testbench/factory_comparison.rb "$base/$experiment-$candidate-1-create/result.json" "$base/$experiment-$candidate-2-$candidate/result.json" | tee "$base/$experiment-$candidate-pair-1.json"
+  ruby lib/testbench/factory_comparison.rb "$base/$experiment-$candidate-4-create/result.json" "$base/$experiment-$candidate-3-$candidate/result.json" | tee "$base/$experiment-$candidate-pair-2.json"
+done
