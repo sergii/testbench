@@ -15,3 +15,5 @@
 /Gemfile.bootsnap.lock
 
 /Gemfile.browser.lock
+
+/Gemfile.browser_scale.lock
