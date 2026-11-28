@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source bin/lib/environment.sh
 if [ "${1:-}" = --help ]; then
-  printf 'Usage: bin/benchmark-browser-scale [100|1000|10000] ...\n'
+  printf 'Usage: bin/benchmark-browser-scale [--memory-state] [100|1000|10000] ...\n'
   exit 0
 fi
 [ "$(uname -s)" = Linux ] || die "Linux /proc memory evidence is required."
