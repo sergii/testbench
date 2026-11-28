@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source bin/lib/environment.sh
 case "${1:-}" in --help|-h) printf 'Usage: bin/benchmark-browser [selenium|gherkin] [runs]\n       bin/benchmark-browser --reuse [selenium|gherkin|synthetic-browser] [runs] [examples]\n'; exit 0 ;; esac
+verify_default=0
+if [ "${1:-}" = --verify-default ]; then verify_default=1; shift; fi
 reuse=0
 if [ "${1:-}" = --reuse ]; then reuse=1; shift; fi
 [ "$#" -le 3 ] || die "Too many arguments."
@@ -38,6 +40,16 @@ block() {
     --runs "$runs" --warmup 1 --timeout 600
 }
 # Full-suite compatibility is a gate; do not report partial runs as speedups.
+if [ "$verify_default" = 1 ]; then
+  for gate in selenium gherkin; do
+    for mode in selenium specdrive; do
+      prefix="$base/$experiment-default-$gate-$mode"
+      TESTBENCH_BROWSER_DRIVER="$mode" TESTBENCH_BROWSER_REUSE=default TESTBENCH_BROWSER_REPORT="$prefix.browser.jsonl" bin/test "$gate" --format json --out "$prefix.rspec.json"
+    done
+    ruby lib/testbench/verify_default_worker.rb "$base/$experiment-default-$gate" "$gate"
+  done
+  exit 0
+fi
 if [ "$reuse" = 1 ]; then
   # Prove both original browser suites work in both reuse modes first.
   for gate in selenium gherkin; do
