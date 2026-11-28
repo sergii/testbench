@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bundle install
+docker compose up -d --wait
+bin/rails db:prepare
+RAILS_ENV=test bin/rails db:prepare

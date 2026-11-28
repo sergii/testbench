@@ -1,0 +1,20 @@
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  host: <%= ENV.fetch("TESTBENCH_DB_HOST", "127.0.0.1") %>
+  port: <%= ENV.fetch("TESTBENCH_DB_PORT", 55432) %>
+  username: <%= ENV.fetch("TESTBENCH_DB_USER", "testbench") %>
+  password: <%= ENV.fetch("TESTBENCH_DB_PASSWORD", "testbench") %>
+  pool: <%= ENV.fetch("RAILS_MAX_THREADS", 5) %>
+
+development:
+  <<: *default
+  database: testbench_development
+
+test:
+  <<: *default
+  database: testbench_test
+
+production:
+  adapter: postgresql
+  url: <%= ENV["DATABASE_URL"] %>

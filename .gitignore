@@ -1,0 +1,10 @@
+/.bundle
+/log/*
+/tmp/*
+/storage/*
+/coverage
+/.env
+/config/master.key
+/public/assets
+/benchmarks/results/*
+!/benchmarks/results/.keep

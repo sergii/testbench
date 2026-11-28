@@ -1,0 +1,39 @@
+name: Baseline CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rspec:
+    runs-on: ubuntu-24.04
+    env:
+      RAILS_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Start unmodified PostgreSQL
+        run: docker compose up -d --wait
+      - name: Prepare test database
+        run: bin/rails db:prepare
+      - name: Run non-JavaScript specs
+        run: bundle exec rspec --seed 12345 --tag '~js'
+      - name: Run real browser specs
+        run: bundle exec rspec --seed 12345 --tag js
+      - name: Save resolved dependencies and schema
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-dependencies
+          path: |
+            Gemfile.lock
+            db/schema.rb
+      - name: PostgreSQL logs
+        if: failure()
+        run: docker compose logs postgres
+      - name: Stop database
+        if: always()
+        run: docker compose down -v

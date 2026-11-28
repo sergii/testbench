@@ -1,0 +1,15 @@
+ENV["RAILS_ENV"] ||= "test"
+abort("RSpec must run in the test environment") unless ENV["RAILS_ENV"] == "test"
+require "spec_helper"
+require_relative "../config/environment"
+abort("The Rails environment is running in production!") if Rails.env.production?
+require "rspec/rails"
+require "capybara/rspec"
+
+ActiveRecord::Migration.maintain_test_schema!
+
+RSpec.configure do |config|
+  config.use_transactional_fixtures = true
+  config.infer_spec_type_from_file_location!
+  config.include FactoryBot::Syntax::Methods
+end

@@ -1,0 +1,7 @@
+<h1>Record activity</h1><p><%= @company.name %></p>
+<section class="panel"><%= render "shared/errors", record: @activity %>
+<%= form_with model: [@company, @activity], class: "stack" do |f| %>
+  <%= f.label :kind %><%= f.select :kind, Activity.kinds.keys.map { |kind| [kind.humanize, kind] } %>
+  <%= f.label :body %><%= f.text_area :body, required: true %>
+  <%= f.submit "Record activity", class: "button" %>
+<% end %></section>

@@ -1,0 +1,8 @@
+class Company < ApplicationRecord
+  has_many :contacts, dependent: :destroy
+  has_many :deals, dependent: :destroy
+  has_many :activities, dependent: :destroy
+
+  validates :name, presence: true
+  scope :in_industry, ->(industry) { where("metadata @> ?", { industry: industry }.to_json) }
+end
