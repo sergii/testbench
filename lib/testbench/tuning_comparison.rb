@@ -32,12 +32,17 @@ module Testbench
         raise Benchmark::Error, "Baseline durability settings must be on"
       end
       differences = (sa.keys | sb.keys).reject { |key| sa[key] == sb[key] }
-      unless differences == [setting] && [sa[setting], sb[setting]] == expected
+      # PostgreSQL automatically sizes WAL buffers to 1/32 of shared_buffers.
+      # For this fixed 128/256 MiB experiment, accept only the exact derived pair.
+      derived = setting == "shared_buffers" && [sa["wal_buffers"], sb["wal_buffers"]] == %w[512 1024]
+      allowed = derived ? [setting, "wal_buffers"] : [setting]
+      unless differences.sort == allowed.sort && [sa[setting], sb[setting]] == expected
         raise Benchmark::Error, "Expected only #{setting} to change from #{expected[0]} to #{expected[1]}; actual changes: #{differences.join(', ')}"
       end
       Benchmark.compare(baseline, candidate).merge(
         "setting" => setting, "baseline_setting" => sa[setting], "candidate_setting" => sb[setting],
-        "durability_reduced" => setting != "shared_buffers"
+        "durability_reduced" => setting != "shared_buffers",
+        "derived_settings" => derived ? { "wal_buffers" => [sa["wal_buffers"], sb["wal_buffers"]] } : {}
       )
     end
   end
