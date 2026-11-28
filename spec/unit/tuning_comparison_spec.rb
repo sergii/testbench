@@ -35,4 +35,12 @@ RSpec.describe Testbench::TuningComparison do
     candidate["environment"]["postgres_data_filesystem"] = "tmpfs"
     expect { described_class.compare("fsync", result, candidate) }.to raise_error(Testbench::Benchmark::Error)
   end
+  it "accepts the exact auto-sized WAL buffer change" do
+    comparison = described_class.compare("shared_buffers", result(settings: { "wal_buffers" => "512" }), result(settings: { "shared_buffers" => "32768", "wal_buffers" => "1024" }))
+    expect(comparison["derived_settings"]).to eq("wal_buffers" => %w[512 1024])
+  end
+
+  it "rejects unrelated or unexpected WAL buffer changes" do
+    expect { described_class.compare("shared_buffers", result(settings: { "wal_buffers" => "512" }), result(settings: { "shared_buffers" => "32768", "wal_buffers" => "2048" })) }.to raise_error(Testbench::Benchmark::Error)
+  end
 end
