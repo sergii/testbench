@@ -9,7 +9,7 @@ require "securerandom"
 module Testbench
   module Benchmark
     ROOT = File.expand_path("../..", __dir__)
-    SYNTHETIC_WORKLOADS = %w[synthetic-unit synthetic-db synthetic-factories synthetic-requests synthetic-factory-strategies synthetic-persisted-setup].freeze
+    SYNTHETIC_WORKLOADS = %w[synthetic-unit synthetic-db synthetic-factories synthetic-requests synthetic-factory-strategies synthetic-persisted-setup synthetic-testprof-recipes].freeze
     WORKLOADS = (%w[all fast unit models requests queries services jobs rack selenium gherkin] + SYNTHETIC_WORKLOADS).freeze
     class Error < StandardError; end
 
@@ -151,7 +151,7 @@ module Testbench
       report_path = File.join(directory, "#{label}.rspec.json")
       log_path = File.join(directory, "#{label}.log")
       command = ["bin/test", options[:workload], "--seed", options[:seed].to_s, "--format", "json", "--out", report_path]
-      env = { "TESTBENCH_EXAMPLES" => options[:examples]&.to_s, "TESTBENCH_FACTORY_STRATEGY" => options[:factory_strategy], "TESTBENCH_SETUP_STRATEGY" => options[:setup_strategy] }
+      env = { "TESTBENCH_EXAMPLES" => options[:examples]&.to_s, "TESTBENCH_FACTORY_STRATEGY" => options[:factory_strategy], "TESTBENCH_SETUP_STRATEGY" => options[:setup_strategy], "TESTBENCH_RECIPE_STRATEGY" => options[:recipe_strategy] }
       result = execute(command, log_path: log_path, timeout: options[:timeout], env: env)
       report = File.file?(report_path) ? JSON.parse(File.read(report_path)) : {}
       summary = report.fetch("summary", {})
@@ -198,6 +198,7 @@ module Testbench
         o.on("--workload NAME", WORKLOADS) { |v| options[:workload] = v }
         o.on("--factory-strategy NAME", %w[create build build_stubbed]) { |v| options[:factory_strategy] = v }
         o.on("--setup-strategy NAME", %w[per_example shared_graph yaml_fixtures]) { |v| options[:setup_strategy] = v }
+        o.on("--recipe-strategy NAME", %w[let_per_example let_it_be explicit_associations factory_default]) { |v| options[:recipe_strategy] = v }
         o.on("--examples N", Integer) { |v| options[:examples] = v }
         o.on("--runs N", Integer) { |v| options[:runs] = v }
         o.on("--warmup N", Integer) { |v| options[:warmup] = v }
@@ -215,7 +216,17 @@ module Testbench
       elsif options[:examples]
         raise Error, "--examples is only valid for synthetic workloads"
       end
-      raise Error, "Profiling is not permitted in timed benchmarks" if ENV["TESTBENCH_PROFILE"] == "1" || File.basename(ENV.fetch("BUNDLE_GEMFILE", "Gemfile")) == "Gemfile.profile"
+      recipe = options[:workload] == "synthetic-testprof-recipes"
+      profile_bundle = File.basename(ENV.fetch("BUNDLE_GEMFILE", "Gemfile")) == "Gemfile.profile"
+      raise Error, "Profiling is not permitted in timed benchmarks" if ENV["TESTBENCH_PROFILE"] == "1" || (profile_bundle && !recipe)
+      if recipe
+        raise Error, "Recipe benchmark requires the matched profiling bundle" unless profile_bundle
+        raise Error, "Specify --recipe-strategy" unless options[:recipe_strategy]
+        profiling_flags = %w[FPROF FDOC EVENT_PROF RD_PROF TAG_PROF TPS_PROF TEST_STACK_PROF TEST_RUBY_PROF TEST_MEM_PROF TEST_VERNIER FACTORY_DEFAULT_PROF FACTORY_DEFAULT_STATS FACTORY_DEFAULT_SUMMARY FACTORY_DEFAULT_DISABLED]
+        raise Error, "Unset profiler or recipe override flags" if profiling_flags.any? { |flag| ENV.key?(flag) }
+      elsif options[:recipe_strategy]
+        raise Error, "--recipe-strategy is only valid for synthetic-testprof-recipes"
+      end
       if options[:workload] == "synthetic-factory-strategies"
         options[:factory_strategy] ||= "create"
       elsif options[:factory_strategy]
@@ -227,6 +238,10 @@ module Testbench
         raise Error, "--setup-strategy is only valid for synthetic-persisted-setup"
       end
       metadata = environment
+      if recipe
+        metadata["recipe_strategy"] = options[:recipe_strategy]
+        metadata["recipe_lock_sha256"] = file_digest("Gemfile.profile.lock")
+      end
       metadata["setup_strategy"] = options[:setup_strategy] if options[:setup_strategy]
       metadata["factory_strategy"] = options[:factory_strategy] if options[:factory_strategy]
       raise Error, "PostgreSQL not available. Run bin/setup first." if !%w[unit synthetic-unit].include?(options[:workload]) && metadata["postgres"].nil?
@@ -297,6 +312,15 @@ module Testbench
           unless %w[per_example shared_graph yaml_fixtures].include?(strategy) && strategy == result.dig("environment", "setup_strategy")
             raise Error, "Missing or mismatched persisted setup strategy evidence"
           end
+        end
+      end
+      if baseline.dig("options", "workload") == "synthetic-testprof-recipes"
+        pair = [baseline, candidate].map { |result| result.dig("options", "recipe_strategy") }
+        unless [%w[let_per_example let_it_be], %w[explicit_associations factory_default]].include?(pair) &&
+            [baseline, candidate].all? { |result| result.dig("options", "recipe_strategy") == result.dig("environment", "recipe_strategy") } &&
+            baseline.dig("environment", "recipe_lock_sha256") &&
+            baseline.dig("environment", "recipe_lock_sha256") == candidate.dig("environment", "recipe_lock_sha256")
+          raise Error, "Incompatible recipe comparison"
         end
       end
       changes = (baseline.fetch("environment").keys | candidate.fetch("environment").keys).filter_map do |key|

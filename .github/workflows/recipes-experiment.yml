@@ -1,0 +1,32 @@
+name: TestProf recipe experiment
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/workloads/testprof_recipes_spec.rb'
+      - 'bin/benchmark-recipes'
+      - 'lib/testbench/recipe_comparison.rb'
+      - '.github/workflows/recipes-experiment.yml'
+  workflow_dispatch:
+jobs:
+  recipes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Validate script
+        run: |
+          bash -n bin/benchmark-recipes
+          bin/benchmark-recipes --help
+      - name: Compare recipes
+        run: bin/benchmark-recipes 1000 3
+      - name: Upload raw reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testprof-recipe-results
+          path: benchmarks/results/
+          if-no-files-found: ignore

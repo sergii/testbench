@@ -66,3 +66,5 @@ Use `bin/profile setup` then `bin/profile sql fast` or `bin/profile factory synt
 Factory strategy experiment: `bin/benchmark-factories 1000 3`. See [factory strategies](docs/factory-strategies.md) and [first tmpfs results](docs/tmpfs-results.md).
 
 Persisted setup experiment: `bin/benchmark-fixtures 1000 3`. See [fixtures experiment](docs/fixtures-experiment.md) and [TestProf findings](docs/testprof-findings.md).
+
+TestProf recipe comparisons: `bin/benchmark-recipes 1000 3`. See [TestProf recipes](docs/testprof-recipes.md).
