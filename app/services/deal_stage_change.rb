@@ -6,7 +6,7 @@ class DealStageChange
 
   def call(stage)
     authorize!
-    @deal.with_lock do
+    @deal.with_lock(requires_new: true) do
       previous = @deal.stage
       @deal.update!(stage: stage)
       if @deal.saved_change_to_stage?
