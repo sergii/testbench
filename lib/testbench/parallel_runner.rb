@@ -136,7 +136,7 @@ module Testbench
 
     def verify_empty_databases!
       sql = <<~SQL
-        DO $
+        DO $testbench$
         DECLARE
           entry record;
           occupied boolean;
@@ -149,7 +149,7 @@ module Testbench
               RAISE EXCEPTION 'Persistent records in %', entry.tablename;
             END IF;
           END LOOP;
-        END $;
+        END $testbench$;
       SQL
       (1..16).each do |worker|
         output, status = Open3.capture2e("docker", "compose", "exec", "-T", "postgres", "psql",
