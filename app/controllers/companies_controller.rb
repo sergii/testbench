@@ -2,7 +2,7 @@ class CompaniesController < ApplicationController
   before_action :set_company, only: %i[show edit update]
 
   def index
-    @companies = Company.order(:name)
+    @companies = current_organization.companies.order(:name)
     @companies = @companies.in_industry(params[:industry]) if params[:industry].present?
   end
 
@@ -13,11 +13,11 @@ class CompaniesController < ApplicationController
   end
 
   def new
-    @company = Company.new
+    @company = current_organization.companies.new
   end
 
   def create
-    @company = Company.new(company_params)
+    @company = current_organization.companies.new(company_params)
     if @company.save
       redirect_to @company, status: :see_other, notice: "Company created."
     else
@@ -39,7 +39,7 @@ class CompaniesController < ApplicationController
   private
 
   def set_company
-    @company = Company.find(params[:id])
+    @company = current_organization.companies.find(params[:id])
   end
 
   def company_params

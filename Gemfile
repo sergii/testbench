@@ -3,6 +3,7 @@ ruby "4.0.10"
 
 gem "rails", "8.1.4.1"
 gem "pg", "~> 1.5"
+gem "bcrypt", "3.1.22"
 gem "puma", ">= 5.0"
 gem "propshaft"
 gem "importmap-rails"

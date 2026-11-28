@@ -6,6 +6,7 @@ RSpec.configure do |config|
   config.include Rails.application.routes.url_helpers, turnip: true
   config.before(:each, turnip: true) do
     expect(Capybara.current_driver).to eq(:selenium_chrome_headless)
+    sign_in_browser unless RSpec.current_example.metadata[:unauthenticated]
   end
 end
 

@@ -8,6 +8,10 @@ require "capybara/rspec"
 require "selenium-webdriver"
 
 require_relative "support/chrome_reset"
+require_relative "support/tenant_context"
+
+# Use the Rails test cost for password hashes; never change production hashing cost.
+ActiveModel::SecurePassword.min_cost = true
 
 Capybara.javascript_driver = :selenium_chrome_headless
 

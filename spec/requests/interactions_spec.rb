@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "CRM interactions" do
+  before { sign_in_request }
+
   let(:company) { create(:company) }
 
   it "creates a contact for a company" do

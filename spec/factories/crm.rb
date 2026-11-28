@@ -1,5 +1,6 @@
 FactoryBot.define do
   factory :company do
+    organization { TestbenchSpecContext.organization || association(:organization) }
     sequence(:name) { |n| "Company #{n}" }
     website { "https://example.test" }
     metadata { { industry: "Technology" } }

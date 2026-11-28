@@ -1,6 +1,6 @@
 # TestBench CRM
 
-An open Rails test performance laboratory with a synthetic CRM domain. Phase 00 is intentionally conventional: Ruby 4.0.10, Rails 8.1.4.1, PostgreSQL 19.0, RSpec, FactoryBot, Capybara, ERB, Propshaft and Importmap. No SQLite or JavaScript bundler.
+An open Rails test performance laboratory with a synthetic CRM domain. The baseline is intentionally conventional: Ruby 4.0.10, Rails 8.1.4.1, PostgreSQL 19.0, RSpec, FactoryBot, Capybara, ERB, Propshaft and Importmap. No SQLite or JavaScript bundler.
 
 ## Start locally
 
@@ -11,7 +11,7 @@ bin/setup
 bin/dev
 ```
 
-Open http://localhost:3000. Manage companies, contacts, deals, activities and follow-up tasks, and inspect the pipeline report. This is a local synthetic lab, not an authenticated production CRM.
+Open http://localhost:3000. Manage companies, contacts, deals, activities and follow-up tasks, and inspect the pipeline report. Sign in using the local development-only account `owner@example.test` / `testbench-demo-password`. The CRM has organization-scoped records and owner/member/viewer roles. This is a synthetic local lab, not a production-ready identity service.
 
 ## Tests
 
