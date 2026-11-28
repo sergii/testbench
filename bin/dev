@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+guard_local_database
+activate_ruby || die "Run bin/setup first."
+has bundle && bundle check >/dev/null || die "Run bin/setup first."
+export RAILS_ENV=development
+exec bundle exec ruby bin/rails server "$@"

@@ -15,16 +15,21 @@ jobs:
         with:
           ruby-version: '4.0.10'
           bundler-cache: true
+      - name: Validate developer scripts
+        run: |
+          bash -n bin/setup bin/test bin/dev bin/lib/environment.sh
+          for script in bin/setup bin/test bin/dev bin/lib/environment.sh; do bash -n "$script"; done
+          bin/test --help
       - name: Start unmodified PostgreSQL
         run: docker compose up -d --wait
       - name: Prepare test database
         run: bin/rails db:prepare
       - name: Run non-JavaScript specs
-        run: bundle exec rspec --seed 12345 --tag '~js'
+        run: bin/test fast
       - name: Run Selenium RSpec specs
-        run: bundle exec rspec spec/system --tag js --seed 12345
+        run: bin/test selenium
       - name: Run Selenium Turnip features
-        run: bundle exec rspec spec/features --seed 12345
+        run: bin/test gherkin
       - name: Save resolved dependencies and schema
         if: always()
         uses: actions/upload-artifact@v4

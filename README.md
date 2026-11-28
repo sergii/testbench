@@ -4,12 +4,11 @@ An open Rails test performance laboratory with a synthetic CRM domain. Phase 00 
 
 ## Start locally
 
-Install Ruby 4.0.10, Bundler, PostgreSQL client development libraries if needed, Docker Compose v2, and Chrome for JavaScript system specs.
+On macOS, bin/setup installs missing prerequisites (Homebrew, Ruby, Bundler, libpq, Docker Desktop, Chrome) as needed and prepares both databases. Apple and Docker first-run prompts may require manual approval. Linux requires preinstalled system prerequisites.
 
 ```sh
 bin/setup
-bin/rails db:seed
-bin/rails server
+bin/dev
 ```
 
 Open http://localhost:3000. Manage companies, contacts, deals, activities and follow-up tasks, and inspect the pipeline report. This is a local synthetic lab, not an authenticated production CRM.
@@ -17,10 +16,10 @@ Open http://localhost:3000. Manage companies, contacts, deals, activities and fo
 ## Tests
 
 ```sh
-RAILS_ENV=test bin/rails db:prepare
-bundle exec rspec --seed 12345 --tag '~js'
-bundle exec rspec --seed 12345 --tag js
-bundle exec rspec --seed 12345
+bin/test
+bin/test fast
+bin/test selenium
+bin/test gherkin
 ```
 
 Non-JavaScript system specs use RackTest. All JavaScript examples and Turnip Gherkin scenarios use the same Capybara Selenium headless Chrome driver. CI runs non-JavaScript, Selenium RSpec and Selenium Turnip separately. Missing Gherkin steps fail instead of being skipped.
@@ -28,9 +27,10 @@ Non-JavaScript system specs use RackTest. All JavaScript examples and Turnip Ghe
 Run specific browser workloads:
 
 ```sh
-bundle exec rspec spec/system --tag js --seed 12345
-bundle exec rspec spec/features --seed 12345
-bundle exec rspec spec/features/deal_pipeline.feature --format documentation
+bin/test selenium --seed 12345
+bin/test gherkin --seed 12345
+bin/test spec/features/deal_pipeline.feature --format documentation
+bin/test --help
 ```
 
  Local and CI use the same Compose configuration, a dedicated PostgreSQL instance on port 55432 and a persistent named volume. No durability or memory tweaks.

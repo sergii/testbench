@@ -1,0 +1,50 @@
+# Shared environment helpers. Source this file from the executable scripts.
+log() { printf '\n==> %s\n' "$*"; }
+die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+has() { command -v "$1" >/dev/null 2>&1; }
+
+load_brew_path() {
+  if ! has brew; then
+    for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+      if [ -x "$candidate" ]; then
+        eval "$("$candidate" shellenv)"
+        break
+      fi
+    done
+  fi
+}
+
+ruby_matches() {
+  has ruby && [ "$(ruby -e 'print RUBY_VERSION' 2>/dev/null)" = "$required_ruby" ]
+}
+
+activate_ruby() {
+  load_brew_path
+  ruby_matches && return 0
+
+  # Reuse an installed runtime without changing the global Ruby version.
+  if has mise; then
+    ruby_home="$(mise where "ruby@$required_ruby" 2>/dev/null)" || ruby_home=""
+    if [ -n "$ruby_home" ] && [ -x "$ruby_home/bin/ruby" ]; then
+      export PATH="$ruby_home/bin:$PATH"
+      ruby_matches && return 0
+    fi
+  fi
+
+  if has rbenv; then
+    ruby_home="$(RBENV_VERSION="$required_ruby" rbenv prefix 2>/dev/null)" || ruby_home=""
+    if [ -n "$ruby_home" ] && [ -x "$ruby_home/bin/ruby" ]; then
+      export RBENV_VERSION="$required_ruby"
+      export PATH="$ruby_home/bin:$PATH"
+      ruby_matches && return 0
+    fi
+  fi
+  return 1
+}
+
+guard_local_database() {
+  [ -z "${DATABASE_URL:-}" ] || die "Unset DATABASE_URL before using the local TestBench scripts."
+  [ "${TESTBENCH_DB_HOST:-127.0.0.1}" = "127.0.0.1" ] || die "TESTBENCH_DB_HOST must be 127.0.0.1 for the local baseline."
+  [ "${TESTBENCH_DB_PORT:-55432}" = "55432" ] || die "TESTBENCH_DB_PORT must be 55432 for the local baseline."
+  [ "${TESTBENCH_DB_USER:-testbench}" = "testbench" ] || die "TESTBENCH_DB_USER must be testbench for the local baseline."
+}

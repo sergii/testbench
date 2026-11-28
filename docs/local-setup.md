@@ -1,39 +1,40 @@
-# Local setup on macOS
+# Local setup
 
-Install Git, Homebrew, a Ruby version manager, Docker Desktop and Google Chrome. Rails runs on macOS, PostgreSQL in Docker. Node.js is not required.
-
-```sh
-git clone https://github.com/sergii/testbench.git
-cd testbench
-git switch phase-00/crm-baseline
-cat .ruby-version
-ruby -v
-bundle -v
-docker info
-docker compose version
-```
-
-Use the Ruby version in .ruby-version (rbenv install -s 4.0.10, or mise install ruby@4.0.10). If pg requires native headers, install libpq with Homebrew and run bundle config set --local build.pg "--with-pg-config=$(brew --prefix libpq)/bin/pg_config".
+On macOS, clone the repository, switch to the baseline branch and run:
 
 ```sh
 bin/setup
-bin/rails db:seed
-docker compose ps
-bin/rails server
+bin/dev
 ```
 
-Open http://localhost:3000. In another terminal in the repository:
+Setup checks Xcode Command Line Tools, Homebrew, the exact Ruby version in .ruby-version, Bundler, libpq, Docker Compose and Chrome. It reuses existing Ruby runtimes (active Ruby, mise or rbenv) and installs missing packages. Apple Command Line Tools and Docker Desktop first-run dialogs require user interaction; complete them and rerun. Linux is supported with preinstalled Ruby, Docker Compose, Chrome and native build dependencies. Setup does not install Linux OS packages.
+
+Setup is repeatable: it skips installed packages and gems, uses Docker Compose's existing persistent volume, runs db:prepare instead of db:reset, and loads development seeds using find_or_create_by!. It does not change the global Ruby version, update the full workstation, or remove database volumes. A database URL or non-default host, port or user is rejected for local safety. Run setup again after pulling migrations or dependency changes. If ruby-build does not know the pinned version, update that package explicitly as instructed.
+
+Open http://localhost:3000. Tests do not require bin/dev.
 
 ```sh
-RAILS_ENV=test bin/rails db:prepare
-bundle exec rspec --tag '~js' --seed 12345
-bundle exec rspec spec/system --tag js --seed 12345
-bundle exec rspec spec/features --seed 12345
-bundle exec rspec --seed 12345
+bin/test
+bin/test fast
+bin/test selenium
+bin/test gherkin
+bin/test unit
+bin/test models
+bin/test requests
+bin/test queries
+bin/test rack
+bin/test spec/features/deal_pipeline.feature --format documentation
+bin/test --seed 42 --profile 10
 ```
 
-Chrome runs headless; Selenium Manager selects a compatible driver. For a pure Ruby run use bundle exec rspec spec/unit.
+All test profiles use RSpec, and Selenium/Turnip run headless Chrome. The default seed is 12345. bin/test runs the selected suite without installing dependencies or migrating databases, and propagates RSpec's exit status. Run bin/setup if the database or dependencies are not ready.
 
-To inspect PostgreSQL, run docker compose exec -T postgres psql -U testbench -d testbench_test -c "SELECT version();" and docker compose logs postgres. To stop without deleting data run docker compose stop. To restart run docker compose up -d --wait. Never run docker compose down -v unless you intend to delete this lab's database volume.
+```sh
+mkdir -p benchmarks/results
+bin/test --format progress --format json --out benchmarks/results/local.json
+docker compose ps
+docker compose exec -T postgres psql -U testbench -d testbench_test -c "SELECT version();"
+docker compose stop
+```
 
-For troubleshooting, capture git rev-parse HEAD, ruby -v, bundle -v, docker compose ps, Chrome version and complete failure output. Do not publish credentials or unrelated environment variables. Lockfile and generated schema should be committed after validation before any timed comparison.
+Do not run docker compose down -v unless you intend to delete this lab's database. Setup and test scripts do not tune PostgreSQL. For troubleshooting capture git rev-parse HEAD, Ruby version, Docker Compose status, browser version and the failure output without credentials.
