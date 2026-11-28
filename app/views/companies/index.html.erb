@@ -19,3 +19,7 @@
 </section>
 
 <p><%= link_to "Custom field settings", custom_field_definitions_path %></p>
+
+<% if current_membership.can_write? %>
+  <%= button_to "Scan overdue tasks", task_reminder_run_path %>
+<% end %>

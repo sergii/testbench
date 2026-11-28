@@ -1,0 +1,12 @@
+<p><%= link_to @company.name, @company %></p>
+<h1>Audit history</h1>
+<section class="panel">
+  <% @events.each do |event| %>
+    <article>
+      <strong><%= event.event_type %></strong>
+      <p><%= event.user&.name || "Deleted user" %> · <%= event.created_at.to_fs(:short) %></p>
+      <p><%= event.details["from"] %> to <%= event.details["to"] %></p>
+    </article>
+  <% end %>
+  <% if @events.empty? %><p>No audit events yet.</p><% end %>
+</section>

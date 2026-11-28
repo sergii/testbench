@@ -16,10 +16,9 @@ class DealsController < ApplicationController
 
   def update
     @deal = current_organization.deals.find(params[:id])
-    if @deal.update(params.require(:deal).permit(:stage))
-      redirect_to @deal.company, status: :see_other, notice: "Deal updated."
-    else
-      redirect_to @deal.company, status: :see_other, alert: @deal.errors.full_messages.to_sentence
-    end
+    DealStageChange.new(deal: @deal, membership: current_membership).call(params.require(:deal).fetch(:stage))
+    redirect_to @deal.company, status: :see_other, notice: "Deal updated."
+  rescue ActiveRecord::RecordInvalid => error
+    redirect_to @deal.company, status: :see_other, alert: error.record.errors.full_messages.to_sentence
   end
 end

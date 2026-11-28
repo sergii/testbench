@@ -1,6 +1,7 @@
 class Organization < ApplicationRecord
   has_many :memberships, dependent: :destroy
   has_many :users, through: :memberships
+  has_many :audit_events, dependent: :destroy
   has_many :companies, dependent: :destroy
   has_many :tags, dependent: :destroy
   has_many :custom_field_definitions, dependent: :destroy

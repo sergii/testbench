@@ -1,0 +1,5 @@
+# Audit events and background jobs
+
+The deal-stage and task-completion service objects atomically persist state changes and audit records under a row lock. Audit events are organization/company-scoped, attribute the user and store from/to values in JSONB. No-op repeats produce no new event. The controller routes use these services; direct model writes are not audited. Audit rows cannot be edited via the model or UI, but are deleted with their parent company or organization. This is not a tamper-proof compliance ledger.
+
+The overdue reminder scan is a tenant-specific ActiveJob with scalar serialized arguments and a deterministic ISO date. It processes tasks in batches, rechecks status under lock, retries deadlocks and uses a unique PostgreSQL index on task/date to prevent duplicate reminders. Completed and not-yet-due tasks are excluded. No external email delivery is performed. Development uses the Rails default in-process adapter; test uses the test adapter. Durable job infrastructure is a later experiment, not a requirement for this baseline.
