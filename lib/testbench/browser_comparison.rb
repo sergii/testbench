@@ -1,4 +1,4 @@
-require_relative "benchmark"
+require_relative "benchmark" unless defined?(Testbench::Benchmark)
 
 module Testbench
   module BrowserComparison
