@@ -15,3 +15,7 @@
 /Gemfile.bootsnap.lock
 
 /Gemfile.browser.lock
+
+/Gemfile.browser_matrix.lock
+/node_modules/
+/package-lock.json

@@ -1,0 +1,9 @@
+# Three-way browser-engine experiment
+
+Pinned Specdrive candidate 53ffacb1adb1f5d2bcf73e971336a10f4856bcfa (merged default lifecycle and multipart PR #25 candidate), rails-jsdom 66dc701a48df7038db8e56e8d44e8c36874dae78 (0.2.1). Both gems are in one isolated bundle; application lock remains unchanged. npm packages are test-only, not a migration away from Importmap. The first install resolves transitive npm versions; actual lock is retained in raw results, subsequent local runs use npm ci.
+
+Run `bin/setup`, then `bin/benchmark-browser-matrix 100 3`. Same shared Minitest CRM scenario, directly persisted owner/organization/membership per transactional test, real login, JS readiness, Turbo company creation, persisted record, logout. All three use the same application and PostgreSQL. Selenium and Specdrive use Capybara sessions; rails-jsdom uses its own integration test lifecycle and virtual clock. The same scenario assertions and data are required; driver identity/PID assertions are engine-specific. No screenshot/layout equivalence is implied.
+
+Specdrive is default auto reuse (no environment override), jsdom31, real clock, bundle assets, cache/prefetch off. rails-jsdom bundles once and uses its normal settling and virtual clock. Native comparison is therefore a product configuration comparison, not attribution to a single optimization. Each sample must pass all cases, have exact IDs, prove one actual Node PID for each DOM engine, and leave the database empty after transactional rollback. The rails-jsdom PID uses the pinned Bridge internal process field, not a public API.
+
+Three-case compatibility gate, then A-B-C-C-B-A blocks, one warmup and three measured fresh Ruby processes per block. Full process wall time includes boot/teardown; setup outside timing. All arms share one runner. Raw logs, reports, locks and metadata retained. No speedup output on a failing gate. Existing RSpec/Turnip benchmark remains separate. No measured result yet.
