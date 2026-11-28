@@ -78,3 +78,5 @@ Parallel RSpec scaling: `bin/benchmark-parallel --workload synthetic-db --exampl
 Compare full CRM browser workloads: `bin/benchmark-browser selenium 3` and `bin/benchmark-browser gherkin 3`. See [Specdrive comparison](docs/specdrive-comparison.md).
 
 Worker reuse experiment (full compatibility gate first): `bin/benchmark-browser --reuse synthetic-browser 3 100`. See [worker reuse methodology](docs/specdrive-worker-reuse.md).
+
+Importmap cache A/B: `bin/benchmark-browser --importmap-cache synthetic-browser 3 100`. See [methodology](docs/importmap-cache.md).
