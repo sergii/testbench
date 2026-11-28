@@ -1,0 +1,17 @@
+<div class="toolbar"><div><p class="eyebrow">CRM / Accounts</p><h1>Companies</h1></div><%= link_to "New company", new_company_path, class: "button" %></div>
+<%= form_with url: companies_path, method: :get, class: "filter" do |f| %>
+  <%= f.label :industry, "Industry" %>
+  <%= f.text_field :industry, value: params[:industry], placeholder: "Technology" %>
+  <%= f.submit "Filter" %>
+<% end %>
+<section class="panel">
+  <table>
+    <thead><tr><th>Company</th><th>Industry</th><th>Website</th></tr></thead>
+    <tbody>
+      <% @companies.each do |company| %>
+        <tr><td><%= link_to company.name, company %></td><td><%= company.metadata["industry"] %></td><td><%= company.website %></td></tr>
+      <% end %>
+    </tbody>
+  </table>
+  <% if @companies.empty? %><p class="empty">No companies found.</p><% end %>
+</section>

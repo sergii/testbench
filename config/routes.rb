@@ -1,0 +1,13 @@
+Rails.application.routes.draw do
+  root "companies#index"
+  resources :companies, only: %i[index show new create edit update] do
+    resources :contacts, only: %i[new create]
+    resources :deals, only: %i[new create]
+    resources :activities, only: %i[new create]
+    resources :tasks, only: %i[new create]
+  end
+  resources :deals, only: %i[update]
+  resources :tasks, only: %i[update]
+  resource :pipeline_report, only: %i[show]
+  get "up" => "rails/health#show", as: :rails_health_check
+end

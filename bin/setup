@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+
+reset_test=false
+case "$#" in
+  0) ;;
+  1) case "$1" in
+    --help|-h) printf 'Usage: bin/setup [--reset-test | --help]\nInstalls missing macOS dependencies and prepares the local CRM databases.\n'; exit 0 ;;
+    --reset-test) reset_test=true ;;
+    *) die "Unknown argument: $1" ;;
+  esac ;;
+  *) die "Usage: bin/setup [--reset-test]" ;;
+esac
+
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+guard_local_database
+os="$(uname -s)"
+
+install_formula() {
+  if brew list --formula "$1" >/dev/null 2>&1; then
+    printf 'Already installed: %s\n' "$1"
+  else
+    brew install "$1"
+  fi
+}
+
+if [ "$os" = Darwin ]; then
+  log "Checking macOS prerequisites"
+  if ! xcode-select -p >/dev/null 2>&1; then
+    xcode-select --install || true
+    die "Finish the Apple Command Line Tools installer, then rerun bin/setup."
+  fi
+  load_brew_path
+  if ! has brew; then
+    log "Installing Homebrew using its official interactive installer"
+    installer="$(mktemp)"
+    trap 'rm -f "$installer"' EXIT
+    curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$installer"
+    /bin/bash "$installer"
+    load_brew_path
+    has brew || die "Homebrew was not found after installation."
+  fi
+
+  # Do not run a general Homebrew upgrade on an existing workstation.
+  export HOMEBREW_NO_AUTO_UPDATE=1
+  if ! activate_ruby; then
+    log "Installing Ruby $required_ruby"
+    if has mise; then
+      mise install "ruby@$required_ruby"
+    else
+      install_formula rbenv
+      install_formula ruby-build
+      if ! rbenv install --list-all | grep -Fx "$required_ruby" >/dev/null; then
+        die "ruby-build does not know Ruby $required_ruby. Run brew update && brew upgrade ruby-build, then retry."
+      fi
+      rbenv install -s "$required_ruby"
+    fi
+  fi
+
+  if ! has pg_config; then
+    install_formula libpq
+    export PATH="$(brew --prefix libpq)/bin:$PATH"
+  fi
+
+  # Reuse Docker Desktop or another working local Docker installation.
+  if ! has docker && [ ! -d /Applications/Docker.app ] && [ ! -d "$HOME/Applications/Docker.app" ]; then
+    log "Installing Docker Desktop"
+    brew install --cask docker-desktop
+  fi
+  if ! has docker; then
+    for app in /Applications/Docker.app "$HOME/Applications/Docker.app"; do
+      if [ -x "$app/Contents/Resources/bin/docker" ]; then
+        export PATH="$app/Contents/Resources/bin:$PATH"
+        break
+      fi
+    done
+  fi
+  if ! has google-chrome && ! has chromium && [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] && [ ! -x "$HOME/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then
+    log "Installing Google Chrome"
+    brew install --cask google-chrome
+  fi
+
+  if ! docker info >/dev/null 2>&1; then
+    log "Starting Docker Desktop"
+    if ! open -a Docker; then
+      die "Start your local Docker engine manually, then rerun bin/setup."
+    fi
+    for ((attempt=0; attempt<60; attempt++)); do
+      docker info >/dev/null 2>&1 && break
+      sleep 2
+    done
+  fi
+elif [ "$os" != Linux ]; then
+  die "Supported platforms: macOS and Linux (preinstalled prerequisites)."
+fi
+
+log "Checking Ruby and Bundler"
+activate_ruby || die "Install Ruby $required_ruby and rerun bin/setup."
+printf 'Ruby %s\n' "$required_ruby"
+
+# Install the exact Bundler from the lockfile when present.
+bundler_version=""
+if [ -f Gemfile.lock ]; then
+  bundler_version="$(awk '/^BUNDLED WITH$/{getline; print $1; exit}' Gemfile.lock)"
+fi
+if [ -n "$bundler_version" ]; then
+  if ! gem list -i bundler -v "$bundler_version" >/dev/null; then
+    gem install bundler -v "$bundler_version" --no-document
+  fi
+elif ! has bundle; then
+  gem install bundler --no-document
+fi
+has bundle || die "Bundler is not on PATH."
+
+log "Checking Docker Compose"
+has docker || die "Install Docker and the Compose v2 plugin."
+docker compose version
+docker info >/dev/null 2>&1 || die "Docker is not ready. Finish first-run prompts or start your local engine, then retry."
+case "$(docker context show)" in
+  default|desktop-linux|orbstack|colima|rancher-desktop) ;;
+  *) die "Select a known local Docker context before setup." ;;
+esac
+[ -z "${DOCKER_HOST:-}" ] || die "Unset DOCKER_HOST before running local setup."
+
+log "Installing missing Ruby gems"
+if ! bundle check; then
+  if has pg_config; then
+    bundle config set --local build.pg "--with-pg-config=$(command -v pg_config)"
+  fi
+  bundle install
+fi
+bundle check
+
+log "Starting PostgreSQL and waiting for readiness"
+docker compose up -d --wait postgres
+
+log "Preparing development and test databases"
+RAILS_ENV=development bundle exec ruby bin/rails db:prepare
+if [ "$reset_test" = true ]; then
+  log "Explicitly rebuilding only the testbench_test database"
+  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U testbench -d postgres \
+    -c 'DROP DATABASE IF EXISTS testbench_test'
+fi
+RAILS_ENV=test bundle exec ruby bin/rails db:prepare
+
+log "Loading idempotent development seed data"
+RAILS_ENV=development bundle exec ruby bin/rails db:seed
+
+log "Setup complete"
+printf 'Run bin/test to execute all tests.\nRun bin/dev to start the CRM at http://localhost:3000.\n'

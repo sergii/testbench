@@ -1,0 +1,8 @@
+<h1>New contact</h1><p><%= @company.name %></p>
+<section class="panel"><%= render "shared/errors", record: @contact %>
+<%= form_with model: [@company, @contact], class: "stack" do |f| %>
+  <%= f.label :name %><%= f.text_field :name, required: true %>
+  <%= f.label :email %><%= f.email_field :email, required: true %>
+  <%= f.label :phone %><%= f.telephone_field :phone %>
+  <%= f.submit "Create contact", class: "button" %>
+<% end %></section>

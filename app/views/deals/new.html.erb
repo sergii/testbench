@@ -1,0 +1,8 @@
+<h1>New deal</h1><p><%= @company.name %></p>
+<section class="panel"><%= render "shared/errors", record: @deal %>
+<%= form_with model: [@company, @deal], class: "stack" do |f| %>
+  <%= f.label :title %><%= f.text_field :title, required: true %>
+  <%= f.label :amount_cents, "Amount in cents" %><%= f.number_field :amount_cents, min: 0, required: true %>
+  <%= f.label :stage %><%= f.select :stage, Deal.stages.keys.map { |stage| [stage.humanize, stage] } %>
+  <%= f.submit "Create deal", class: "button" %>
+<% end %></section>

@@ -1,0 +1,49 @@
+name: Baseline CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rspec:
+    runs-on: ubuntu-24.04
+    env:
+      RAILS_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Validate developer scripts
+        run: |
+          for script in bin/setup bin/test bin/dev bin/lib/environment.sh; do bash -n "$script"; done
+          bin/test --help
+      - name: Prepare local baseline twice
+        run: |
+          bin/setup
+          bin/setup
+      - name: Verify development seeds and empty test database
+        run: |
+          RAILS_ENV=development bin/rails runner 'abort "Expected exactly three demo companies and deals" unless Company.count == 3 && Deal.count == 3 && Contact.count == 3 && Activity.count == 3'
+          RAILS_ENV=test bin/rails runner 'abort "Test database contains demo data" unless [Company, Contact, Deal, Activity, Task].all? { |model| !model.exists? }'
+      - name: Run non-JavaScript specs
+        run: bin/test fast
+      - name: Run Selenium RSpec specs
+        run: bin/test selenium
+      - name: Run Selenium Turnip features
+        run: bin/test gherkin
+      - name: Save resolved dependencies and schema
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-dependencies
+          path: |
+            Gemfile.lock
+            db/schema.rb
+      - name: PostgreSQL logs
+        if: failure()
+        run: docker compose logs postgres
+      - name: Stop database
+        if: always()
+        run: docker compose down -v

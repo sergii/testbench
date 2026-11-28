@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+
+usage() {
+  cat <<'HELP'
+Usage: bin/test [all|unit|models|requests|queries|rack|selenium|gherkin|fast] [RSpec arguments]
+       bin/test [RSpec path or options]
+
+  all       Entire suite (default), including Selenium and Turnip
+  unit      Pure Ruby unit tests
+  models    ActiveRecord model tests
+  requests  HTTP request tests
+  queries   SQL query specs
+  rack      Non-JavaScript system specs
+  selenium  Native RSpec Selenium headless Chrome specs
+  gherkin   Turnip Gherkin features (Selenium)
+  fast      All tests without JavaScript
+
+Default seed: 12345 (override with --seed or TESTBENCH_SEED).
+Run bin/setup first. Setup and database preparation are not timed by this script.
+HELP
+}
+
+case "${1:-}" in
+  -h|--help) usage; exit 0 ;;
+esac
+
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+guard_local_database
+activate_ruby || die "Run bin/setup to install Ruby $required_ruby."
+has bundle && bundle check >/dev/null || die "Run bin/setup to install dependencies."
+
+case "${1:-}" in
+  all) shift; set -- "$@" ;;
+  unit) shift; set -- spec/unit "$@" ;;
+  models) shift; set -- spec/models "$@" ;;
+  requests) shift; set -- spec/requests "$@" ;;
+  queries) shift; set -- spec/queries "$@" ;;
+  rack) shift; set -- spec/system --tag '~js' "$@" ;;
+  selenium) shift; set -- spec/system --tag js "$@" ;;
+  gherkin) shift; set -- spec/features "$@" ;;
+  fast) shift; set -- --tag '~js' "$@" ;;
+esac
+
+export RAILS_ENV=test
+export RACK_ENV=test
+exec bundle exec rspec --seed "${TESTBENCH_SEED:-12345}" "$@"

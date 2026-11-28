@@ -1,0 +1,8 @@
+<%= render "shared/errors", record: company %>
+<%= form_with model: company, class: "stack" do |f| %>
+  <%= f.label :name %><%= f.text_field :name, required: true %>
+  <%= f.label :website %><%= f.url_field :website %>
+  <%= label_tag "company_metadata_industry", "Industry" %>
+  <%= text_field_tag "company[metadata][industry]", company.metadata["industry"], id: "company_metadata_industry" %>
+  <%= f.submit class: "button" %>
+<% end %>
