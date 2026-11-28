@@ -1,0 +1,8 @@
+benchmark_deal:
+  id: 810003
+  company_id: 810002
+  title: Benchmark proposal
+  amount_cents: 100000
+  stage: prospect
+  created_at: 2026-01-01 00:00:00
+  updated_at: 2026-01-01 00:00:00

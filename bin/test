@@ -5,7 +5,7 @@ source bin/lib/environment.sh
 
 usage() {
   cat <<'HELP'
-Usage: bin/test [all|unit|models|requests|queries|services|jobs|rack|selenium|gherkin|fast|synthetic-unit|synthetic-db|synthetic-factories|synthetic-requests|synthetic-factory-strategies] [RSpec arguments]
+Usage: bin/test [all|unit|models|requests|queries|services|jobs|rack|selenium|gherkin|fast|synthetic-unit|synthetic-db|synthetic-factories|synthetic-requests|synthetic-factory-strategies|synthetic-persisted-setup] [RSpec arguments]
        bin/test [RSpec path or options]
 
   all       Entire suite (default), including Selenium and Turnip
@@ -24,6 +24,7 @@ Usage: bin/test [all|unit|models|requests|queries|services|jobs|rack|selenium|gh
   synthetic-factories  Repeated FactoryBot association graphs
   synthetic-requests   Repeated authenticated HTTP requests
   synthetic-factory-strategies  Read-only CRM graph with selected factory strategy
+  synthetic-persisted-setup    Isolated persisted graph setup strategies
 
 Synthetic workloads use TESTBENCH_EXAMPLES (default 100, maximum 10000).
 
@@ -58,6 +59,7 @@ case "${1:-}" in
   synthetic-factories) shift; set -- benchmarks/workloads/factories_spec.rb "$@" ;;
   synthetic-requests) shift; set -- benchmarks/workloads/requests_spec.rb "$@" ;;
   synthetic-factory-strategies) shift; set -- benchmarks/workloads/factory_strategies_spec.rb "$@" ;;
+  synthetic-persisted-setup) shift; set -- benchmarks/workloads/persisted_setup_spec.rb "$@" ;;
 esac
 
 export RAILS_ENV=test

@@ -9,7 +9,7 @@ require "securerandom"
 module Testbench
   module Benchmark
     ROOT = File.expand_path("../..", __dir__)
-    SYNTHETIC_WORKLOADS = %w[synthetic-unit synthetic-db synthetic-factories synthetic-requests synthetic-factory-strategies].freeze
+    SYNTHETIC_WORKLOADS = %w[synthetic-unit synthetic-db synthetic-factories synthetic-requests synthetic-factory-strategies synthetic-persisted-setup].freeze
     WORKLOADS = (%w[all fast unit models requests queries services jobs rack selenium gherkin] + SYNTHETIC_WORKLOADS).freeze
     class Error < StandardError; end
 
@@ -49,6 +49,7 @@ module Testbench
     def workload_digest
       files = Dir.glob("spec/**/*", base: ROOT).select { |path| File.file?(File.join(ROOT, path)) }
       files.concat(Dir.glob("benchmarks/workloads/**/*", base: ROOT).select { |path| File.file?(File.join(ROOT, path)) })
+      files.concat(Dir.glob("benchmarks/fixtures/**/*", base: ROOT).select { |path| File.file?(File.join(ROOT, path)) })
       files.concat(%w[.rspec bin/test])
       digest = Digest::SHA256.new
       files.sort.each { |path| digest.update(path + "\0" + file_digest(path) + "\0") }
@@ -150,7 +151,7 @@ module Testbench
       report_path = File.join(directory, "#{label}.rspec.json")
       log_path = File.join(directory, "#{label}.log")
       command = ["bin/test", options[:workload], "--seed", options[:seed].to_s, "--format", "json", "--out", report_path]
-      env = { "TESTBENCH_EXAMPLES" => options[:examples]&.to_s, "TESTBENCH_FACTORY_STRATEGY" => options[:factory_strategy] }
+      env = { "TESTBENCH_EXAMPLES" => options[:examples]&.to_s, "TESTBENCH_FACTORY_STRATEGY" => options[:factory_strategy], "TESTBENCH_SETUP_STRATEGY" => options[:setup_strategy] }
       result = execute(command, log_path: log_path, timeout: options[:timeout], env: env)
       report = File.file?(report_path) ? JSON.parse(File.read(report_path)) : {}
       summary = report.fetch("summary", {})
@@ -196,6 +197,7 @@ module Testbench
         o.on("--run-id NAME") { |v| options[:run_id] = v }
         o.on("--workload NAME", WORKLOADS) { |v| options[:workload] = v }
         o.on("--factory-strategy NAME", %w[create build build_stubbed]) { |v| options[:factory_strategy] = v }
+        o.on("--setup-strategy NAME", %w[per_example shared_graph yaml_fixtures]) { |v| options[:setup_strategy] = v }
         o.on("--examples N", Integer) { |v| options[:examples] = v }
         o.on("--runs N", Integer) { |v| options[:runs] = v }
         o.on("--warmup N", Integer) { |v| options[:warmup] = v }
@@ -219,7 +221,13 @@ module Testbench
       elsif options[:factory_strategy]
         raise Error, "--factory-strategy is only valid for synthetic-factory-strategies"
       end
+      if options[:workload] == "synthetic-persisted-setup"
+        options[:setup_strategy] ||= "per_example"
+      elsif options[:setup_strategy]
+        raise Error, "--setup-strategy is only valid for synthetic-persisted-setup"
+      end
       metadata = environment
+      metadata["setup_strategy"] = options[:setup_strategy] if options[:setup_strategy]
       metadata["factory_strategy"] = options[:factory_strategy] if options[:factory_strategy]
       raise Error, "PostgreSQL not available. Run bin/setup first." if !%w[unit synthetic-unit].include?(options[:workload]) && metadata["postgres"].nil?
       run_id = options[:run_id] || "#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{options[:profile]}-#{SecureRandom.hex(3)}"
@@ -280,6 +288,14 @@ module Testbench
           strategy = result.dig("options", "factory_strategy")
           unless %w[create build build_stubbed].include?(strategy) && strategy == result.dig("environment", "factory_strategy")
             raise Error, "Missing or mismatched factory strategy evidence"
+          end
+        end
+      end
+      if baseline.dig("options", "workload") == "synthetic-persisted-setup"
+        [baseline, candidate].each do |result|
+          strategy = result.dig("options", "setup_strategy")
+          unless %w[per_example shared_graph yaml_fixtures].include?(strategy) && strategy == result.dig("environment", "setup_strategy")
+            raise Error, "Missing or mismatched persisted setup strategy evidence"
           end
         end
       end
