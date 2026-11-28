@@ -18,6 +18,9 @@ module TestbenchScaleProbe
     pid = diagnostics.fetch(:worker_pid)
     row = { "ordinal" => @count, "id" => example.id, "node_pid" => pid,
       "ruby_pid" => Process.pid, "node_memory_kib" => memory(pid), "ruby_memory_kib" => memory(Process.pid) }
+    if ENV["TESTBENCH_SCALE_MEMORY_STATE"] == "1"
+      row["worker_memory"] = driver.worker.dom_command("memory_state")
+    end
     File.open(ENV.fetch("TESTBENCH_SCALE_REPORT"), "a") { |file| file.puts(JSON.generate(row)) }
   end
 end
