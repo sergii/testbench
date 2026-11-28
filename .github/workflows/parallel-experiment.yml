@@ -1,0 +1,33 @@
+name: Parallel RSpec experiment
+on:
+  pull_request:
+    paths:
+      - 'bin/benchmark-parallel'
+      - 'lib/testbench/parallel_runner.rb'
+      - '.github/workflows/parallel-experiment.yml'
+  workflow_dispatch:
+jobs:
+  parallel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [fast, synthetic-db, synthetic-factories]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Run parallel scaling sweep
+        run: |
+          bash -n bin/benchmark-parallel
+          bin/benchmark-parallel --workload ${{ matrix.workload }} --examples 1000 --runs 3 --workers 1,2,4,8,16
+      - name: Upload raw reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parallel-${{ matrix.workload }}
+          path: benchmarks/results/
+          if-no-files-found: ignore

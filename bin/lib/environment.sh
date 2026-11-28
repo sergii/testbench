@@ -54,4 +54,13 @@ guard_local_database() {
     *) die "Use port 55432 for the local baseline or the dedicated storage experiment." ;;
   esac
   [ "${TESTBENCH_DB_USER:-testbench}" = "testbench" ] || die "TESTBENCH_DB_USER must be testbench for the local baseline."
+  guard_parallel_database
+}
+
+guard_parallel_database() {
+  if [ -n "${TESTBENCH_PARALLEL_DB:-}" ]; then
+    [ "${TESTBENCH_DB_PORT:-55432}" = 55433 ] && [ "${TESTBENCH_EXPERIMENT_DB:-}" = 1 ] || die "Parallel database requires isolated experiment."
+    case "${COMPOSE_PROJECT_NAME:-}" in testbench-storage-parallel-*) ;; *) die "Invalid parallel project." ;; esac
+    case "$TESTBENCH_PARALLEL_DB" in testbench_parallel_[1-9]|testbench_parallel_1[0-6]) ;; *) die "Invalid parallel database name." ;; esac
+  fi
 }

@@ -72,3 +72,5 @@ TestProf recipe comparisons: `bin/benchmark-recipes 1000 3`. See [TestProf recip
 Ruby runtime experiment: `bin/benchmark-runtime synthetic-db 1000 3`. See [YJIT and GC measurements](docs/ruby-runtime.md).
 
 Runtime tuning: `bin/benchmark-runtime-tuning heap_init fast 100 3`. See [GC, Bootsnap and jemalloc experiments](docs/runtime-tuning.md).
+
+Parallel RSpec scaling: `bin/benchmark-parallel --workload synthetic-db --examples 1000 --runs 3`. See [parallel experiment](docs/parallel-experiment.md).

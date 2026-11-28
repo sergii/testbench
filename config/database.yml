@@ -13,7 +13,7 @@ development:
 
 test:
   <<: *default
-  database: testbench_test
+  database: <%= ENV.fetch("TESTBENCH_PARALLEL_DB", "testbench_test").tap { |name| raise "Invalid parallel database" unless name == "testbench_test" || (ENV["TESTBENCH_EXPERIMENT_DB"] == "1" && ENV["TESTBENCH_DB_PORT"] == "55433" && ENV.fetch("COMPOSE_PROJECT_NAME", "").start_with?("testbench-storage-parallel-") && name.match?(/\Atestbench_parallel_(?:[1-9]|1[0-6])\z/)) } %>
 
 production:
   adapter: postgresql

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+case "${1:-}" in --help|-h) printf 'Usage: bin/benchmark-parallel [--workload fast|synthetic-db|synthetic-factories] [--examples 1000] [--runs 3] [--workers 1,2,4,8,16]\n'; exit 0 ;; esac
+[ -z "${DATABASE_URL:-}" ] && [ -z "${DOCKER_HOST:-}" ] && [ -z "${TESTBENCH_PARALLEL_DB:-}" ] || die "Unset database and Docker overrides."
+[ -z "${RUBYOPT+x}" ] && [ -z "${RUBY_YJIT_ENABLE+x}" ] && [ -z "${BUNDLE_GEMFILE+x}" ] || die "Unset Ruby and bundle overrides."
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+activate_ruby || die "Run bin/setup first."
+bundle check >/dev/null || die "Run bin/setup first."
+context="$(docker context show)"
+case "$(docker context inspect "$context" --format '{{.Endpoints.docker.Host}}')" in unix://*) ;; *) die "Only local Docker is supported." ;; esac
+export TESTBENCH_DB_HOST=127.0.0.1 TESTBENCH_DB_PORT=55433 TESTBENCH_DB_USER=testbench TESTBENCH_DB_PASSWORD=testbench
+export TESTBENCH_EXPERIMENT_DB=1 RAILS_ENV=test COMPOSE_DISABLE_ENV_FILE=1
+export COMPOSE_FILE="$PWD/compose.benchmark.disk.yml"
+export COMPOSE_PROJECT_NAME="testbench-storage-parallel-$(date -u +%Y%m%dt%H%M%S | tr '[:upper:]' '[:lower:]')-$$"
+[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ] || die "Project already exists."
+[ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ] || die "Volume already exists."
+trap 'docker compose down --volumes --remove-orphans' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+docker compose up -d --wait postgres
+bundle exec ruby bin/rails db:prepare
+for i in $(seq 1 16); do
+  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U testbench -d postgres -c "CREATE DATABASE testbench_parallel_$i TEMPLATE testbench_test"
+done
+ruby lib/testbench/parallel_runner.rb "$@"
