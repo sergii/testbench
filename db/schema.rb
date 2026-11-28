@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_000003) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_28_000004) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -31,10 +31,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000003) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.bigint "organization_id", null: false
+    t.jsonb "custom_fields", default: {}, null: false
+    t.index ["custom_fields"], name: "index_companies_on_custom_fields", using: :gin
     t.index ["metadata"], name: "index_companies_on_metadata", using: :gin
     t.index ["name"], name: "index_companies_on_name"
+    t.index ["organization_id", "id"], name: "index_companies_on_organization_id_and_id", unique: true
     t.index ["organization_id", "name"], name: "index_companies_on_organization_id_and_name"
     t.index ["organization_id"], name: "index_companies_on_organization_id"
+    t.check_constraint "jsonb_typeof(custom_fields) = 'object'::text", name: "companies_custom_fields_object"
+  end
+
+  create_table "company_tags", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.bigint "company_id", null: false
+    t.bigint "tag_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["company_id", "tag_id"], name: "index_company_tags_on_company_id_and_tag_id", unique: true
+    t.index ["company_id"], name: "index_company_tags_on_company_id"
+    t.index ["organization_id"], name: "index_company_tags_on_organization_id"
+    t.index ["tag_id"], name: "index_company_tags_on_tag_id"
   end
 
   create_table "contacts", force: :cascade do |t|
@@ -46,6 +62,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000003) do
     t.datetime "updated_at", null: false
     t.index ["company_id", "email"], name: "index_contacts_on_company_id_and_email", unique: true
     t.index ["company_id"], name: "index_contacts_on_company_id"
+  end
+
+  create_table "custom_field_definitions", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.string "key", null: false
+    t.string "label", null: false
+    t.string "field_type", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["organization_id", "key"], name: "index_custom_field_definitions_on_organization_id_and_key", unique: true
+    t.index ["organization_id"], name: "index_custom_field_definitions_on_organization_id"
+    t.check_constraint "field_type::text = ANY (ARRAY['text'::character varying, 'integer'::character varying, 'boolean'::character varying]::text[])", name: "custom_field_definitions_valid_type"
   end
 
   create_table "deals", force: :cascade do |t|
@@ -70,7 +98,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000003) do
     t.index ["organization_id", "user_id"], name: "index_memberships_on_organization_id_and_user_id", unique: true
     t.index ["organization_id"], name: "index_memberships_on_organization_id"
     t.index ["user_id"], name: "index_memberships_on_user_id"
-    t.check_constraint "role::text = ANY (ARRAY['owner'::character varying, 'member'::character varying, 'viewer'::character varying]::text[])", name: "memberships_valid_role"
+    t.check_constraint "role::text = ANY (ARRAY['owner'::character varying::text, 'member'::character varying::text, 'viewer'::character varying::text])", name: "memberships_valid_role"
   end
 
   create_table "organizations", force: :cascade do |t|
@@ -79,6 +107,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000003) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["slug"], name: "index_organizations_on_slug", unique: true
+  end
+
+  create_table "tags", force: :cascade do |t|
+    t.bigint "organization_id", null: false
+    t.string "name", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["organization_id", "id"], name: "index_tags_on_organization_id_and_id", unique: true
+    t.index ["organization_id", "name"], name: "index_tags_on_organization_id_and_name", unique: true
+    t.index ["organization_id"], name: "index_tags_on_organization_id"
   end
 
   create_table "tasks", force: :cascade do |t|
@@ -108,9 +146,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_000003) do
 
   add_foreign_key "activities", "companies"
   add_foreign_key "companies", "organizations"
+  add_foreign_key "company_tags", "companies", column: ["organization_id", "company_id"], primary_key: ["organization_id", "id"]
+  add_foreign_key "company_tags", "organizations"
+  add_foreign_key "company_tags", "tags", column: ["organization_id", "tag_id"], primary_key: ["organization_id", "id"]
   add_foreign_key "contacts", "companies"
+  add_foreign_key "custom_field_definitions", "organizations"
   add_foreign_key "deals", "companies"
   add_foreign_key "memberships", "organizations"
   add_foreign_key "memberships", "users"
+  add_foreign_key "tags", "organizations"
   add_foreign_key "tasks", "companies"
 end
