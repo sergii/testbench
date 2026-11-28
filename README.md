@@ -48,3 +48,7 @@ See [Audit and jobs](docs/audit-jobs.md) for transactional auditing and reminder
 See [Notes and attachments](docs/notes-attachments.md) for polymorphic associations and authenticated ActiveStorage downloads.
 
 The account performance report uses independent SQL aggregate subqueries and LEFT JOINs to avoid inflated counts from join fan-out.
+
+## Benchmarks
+
+Run `bin/setup` first, then `bin/benchmark run --profile baseline --workload fast --warmup 1 --runs 5`. See [benchmark engine](docs/benchmark-engine.md) for result format and comparison rules.
