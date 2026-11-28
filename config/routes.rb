@@ -2,7 +2,10 @@ Rails.application.routes.draw do
   root "companies#index"
   resource :session, only: %i[new create destroy]
   resource :organization_switch, only: :create
+  resources :custom_field_definitions, only: %i[index create]
   resources :companies, only: %i[index show new create edit update] do
+    resources :company_tags, only: %i[create destroy]
+    resource :custom_fields, controller: "company_custom_fields", only: %i[edit update]
     resources :contacts, only: %i[new create]
     resources :deals, only: %i[new create]
     resources :activities, only: %i[new create]

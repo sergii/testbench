@@ -11,7 +11,7 @@ bin/setup
 bin/dev
 ```
 
-Open http://localhost:3000. Manage companies, contacts, deals, activities and follow-up tasks, and inspect the pipeline report. Sign in using the local development-only account `owner@example.test` / `testbench-demo-password`. The CRM has organization-scoped records and owner/member/viewer roles. This is a synthetic local lab, not a production-ready identity service.
+Open http://localhost:3000. Manage companies, contacts, deals, activities and follow-up tasks, tags and custom fields, and inspect the pipeline report. Sign in using the local development-only account `owner@example.test` / `testbench-demo-password`. The CRM has organization-scoped records and owner/member/viewer roles. This is a synthetic local lab, not a production-ready identity service.
 
 ## Tests
 
@@ -40,3 +40,5 @@ Local and CI use the same Compose configuration, a dedicated PostgreSQL instance
 Initial application and correctness suite; Gemfile.lock and db/schema.rb are version controlled. Development demo data is never loaded into the test database. See [roadmap](docs/roadmap.md) and [methodology](docs/methodology.md). No benchmark speedups are claimed yet.
 
 See [macOS setup and troubleshooting](docs/local-setup.md). The Chrome 158 compatibility reset is documented in [browser baseline](docs/browser-baseline.md).
+
+See [Tags and custom fields](docs/classification.md) for data model and tenant constraints.

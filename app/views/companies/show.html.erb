@@ -34,3 +34,32 @@
   <% end %>
 </section>
 <p><%= link_to "Pipeline report", pipeline_report_path %></p>
+
+<section class="panel">
+  <h2>Tags</h2>
+  <% @company.company_tags.includes(:tag).order(:id).each do |company_tag| %>
+    <p><%= company_tag.tag.name %>
+      <% if current_membership.can_write? %>
+        <%= button_to "Remove #{company_tag.tag.name}", company_company_tag_path(@company, company_tag), method: :delete %>
+      <% end %>
+    </p>
+  <% end %>
+  <% if current_membership.can_write? %>
+    <%= form_with url: company_company_tags_path(@company), class: "inline" do |form| %>
+      <%= form.label :name, "Tag name" %>
+      <%= form.text_field :name, required: true %>
+      <%= form.submit "Add tag" %>
+    <% end %>
+  <% end %>
+</section>
+<section class="panel">
+  <h2>Custom fields</h2>
+  <% current_organization.custom_field_definitions.order(:key).each do |definition| %>
+    <% if @company.custom_fields.key?(definition.key) %>
+      <p><strong><%= definition.label %>:</strong> <%= @company.custom_fields.fetch(definition.key) %></p>
+    <% end %>
+  <% end %>
+  <% if current_membership.can_write? %>
+    <%= link_to "Edit custom fields", edit_company_custom_fields_path(@company) %>
+  <% end %>
+</section>
