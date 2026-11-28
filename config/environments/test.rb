@@ -1,5 +1,9 @@
 Rails.application.configure do
   config.enable_reloading = false
+  # Rails can enable YJIT at initialization; keep experiment arms explicit.
+  if ENV["TESTBENCH_RUNTIME_REPORT"]
+    config.yjit = ENV.fetch("TESTBENCH_YJIT_MODE") == "on"
+  end
   config.eager_load = ENV["CI"].present?
   config.public_file_server.enabled = true
   config.consider_all_requests_local = true

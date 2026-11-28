@@ -1,7 +1,13 @@
 ENV["RAILS_ENV"] ||= "test"
 abort("RSpec must run in the test environment") unless ENV["RAILS_ENV"] == "test"
 require "spec_helper"
+if ENV["TESTBENCH_RUNTIME_REPORT"]
+  rails_require_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+end
 require_relative "../config/environment"
+if rails_require_started
+  Testbench::RuntimeProbe.rails_loaded!(Process.clock_gettime(Process::CLOCK_MONOTONIC) - rails_require_started)
+end
 abort("The Rails environment is running in production!") if Rails.env.production?
 require "rspec/rails"
 require "capybara/rspec"

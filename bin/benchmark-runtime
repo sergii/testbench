@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+case "${1:-}" in --help|-h) printf 'Usage: bin/benchmark-runtime [fast|synthetic-unit|synthetic-db|synthetic-factories] [examples] [runs]\n'; exit 0 ;; esac
+[ "$#" -le 3 ] || die "Too many arguments."
+workload="${1:-synthetic-db}"
+examples="${2:-1000}"
+runs="${3:-3}"
+case "$workload" in fast|synthetic-unit|synthetic-db|synthetic-factories) ;; *) die "Unsupported workload." ;; esac
+[ -z "${RUBYOPT+x}" ] && [ -z "${RUBY_YJIT_ENABLE+x}" ] || die "Unset RUBYOPT and RUBY_YJIT_ENABLE."
+[ -z "${BUNDLE_GEMFILE+x}" ] || die "Unset BUNDLE_GEMFILE."
+[ -z "${COMPOSE_FILE:-}" ] && [ -z "${COMPOSE_PROJECT_NAME:-}" ] || die "Unset custom Compose overrides."
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+activate_ruby || die "Run bin/setup first."
+guard_local_database
+[ "${TESTBENCH_DB_PORT:-55432}" = 55432 ] || die "Use the ordinary baseline database."
+ruby --yjit -e 'abort "YJIT unavailable" unless RubyVM::YJIT.enabled?'
+ruby --yjit-disable -e 'abort "YJIT unexpectedly enabled" if RubyVM::YJIT.enabled?'
+experiment="yjit-$(date -u +%Y%m%dT%H%M%S)-$$"
+base="$PWD/benchmarks/results"
+block() {
+  args=(run --profile "yjit-$1" --run-id "$experiment-$2-$1" --workload "$workload" --yjit "$1" --runs "$runs" --warmup 1 --timeout 1800)
+  if [ "$workload" != fast ]; then args+=(--examples "$examples"); fi
+  bin/benchmark "${args[@]}"
+}
+block off 1
+block on 2
+block on 3
+block off 4
+ruby lib/testbench/runtime_comparison.rb "$base/$experiment-1-off/result.json" "$base/$experiment-2-on/result.json" | tee "$base/$experiment-pair-1.json"
+ruby lib/testbench/runtime_comparison.rb "$base/$experiment-4-off/result.json" "$base/$experiment-3-on/result.json" | tee "$base/$experiment-pair-2.json"
