@@ -93,6 +93,34 @@ RSpec.describe Testbench::BrowserScale do
         reset_samples.last["worker_memory"]["handles"] = 1
         expect { described_class.validate_post_reset_memory(samples, reset_samples) }.to raise_error(Testbench::Benchmark::Error)
       end
+      context "forced GC evidence" do
+        let(:gc_samples) do
+          reset_samples.map do |sample|
+            sample.merge("worker_memory" => sample.fetch("worker_memory").merge(
+              "gc_completed" => true, "heapUsed" => 500), "gc_command_seconds" => 0.01)
+          end
+        end
+
+        it "accepts complete paired GC evidence" do
+          expect(described_class.validate_gc_memory(reset_samples, gc_samples).fetch("heapUsed")).to include("last" => 500)
+        end
+
+        it "rejects missing GC completion" do
+          gc_samples.last["worker_memory"].delete("gc_completed")
+          expect { described_class.validate_gc_memory(reset_samples, gc_samples) }.to raise_error(Testbench::Benchmark::Error)
+        end
+
+        it "rejects invalid GC timing" do
+          gc_samples.last["gc_command_seconds"] = -1
+          expect { described_class.validate_gc_memory(reset_samples, gc_samples) }.to raise_error(Testbench::Benchmark::Error)
+        end
+
+        it "rejects missing or mismatched GC observations" do
+          expect { described_class.validate_gc_memory(reset_samples, gc_samples.drop(1)) }.to raise_error(Testbench::Benchmark::Error)
+          gc_samples.last["id"] = "wrong"
+          expect { described_class.validate_gc_memory(reset_samples, gc_samples) }.to raise_error(Testbench::Benchmark::Error)
+        end
+      end
     end
   end
 end
