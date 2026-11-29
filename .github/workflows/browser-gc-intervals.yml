@@ -1,0 +1,60 @@
+name: SpecDrive GC interval sweep
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/browser-gc-intervals.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gc-intervals-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [ascending, descending]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: bin/setup
+      - run: bundle exec rspec spec/unit/browser_scale_spec.rb
+      - name: Pin identical worker
+        run: |
+          ruby -e 'p="Gemfile.browser_scale"; s=File.read(p); old="0eb37b14a6951acdbd5fb6aaa86f3a33e89844a5"; abort "Unexpected pin" unless s.scan(old).size == 1; File.write(p,s.sub(old,"04b4db4d36d8e25d84255b37734fc714ba24af57"))'
+      - name: Run seven arms in counterbalanced order
+        env:
+          ARM_ORDER: ${{ matrix.order }}
+        run: |
+          if [ "$ARM_ORDER" = ascending ]; then
+            arms="natural 25 50 100 250 500 1000"
+          else
+            arms="1000 500 250 100 50 25 natural"
+          fi
+          for arm in $arms; do
+            echo "::group::GC interval $arm"
+            if [ "$arm" = natural ]; then
+              bin/benchmark-browser-scale --post-reset-memory 1000
+            else
+              bin/benchmark-browser-scale --forced-gc-memory --gc-interval="$arm" 1000
+            fi
+            echo "::endgroup::"
+          done
+      - run: ruby bin/compare-gc-intervals
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gc-intervals-${{ matrix.order }}
+          path: benchmarks/results/
+          if-no-files-found: error
+      - if: always()
+        run: docker compose down -v

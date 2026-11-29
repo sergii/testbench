@@ -3,6 +3,7 @@ require_relative "browser_comparison"
 module Testbench
   module BrowserScale
     SCALES = [100, 1000, 10000].freeze
+    GC_INTERVALS = [25, 50, 100, 250, 500, 1000].freeze
     module_function
 
     def validate_memory(count, samples, evidence, allow_hwm_decrease: false)
@@ -71,8 +72,16 @@ module Testbench
       summary
     end
 
-    def validate_gc_memory(reset_samples, gc_samples)
-      summary = validate_post_reset_memory(reset_samples, gc_samples)
+    def gc_ordinals(count, interval)
+      raise Benchmark::Error, "Unsupported GC interval" unless GC_INTERVALS.include?(interval)
+      ([1] + (interval..count).step(interval).to_a + [count]).uniq
+    end
+
+    def validate_gc_memory(reset_samples, gc_samples, interval: 25)
+      expected = gc_ordinals(reset_samples.last.fetch("ordinal"), interval)
+      selected = reset_samples.select { |row| expected.include?(row.fetch("ordinal")) }
+      raise Benchmark::Error, "Missing GC schedule observations" unless selected.map { |row| row.fetch("ordinal") } == expected
+      summary = validate_post_reset_memory(selected, gc_samples)
       unless gc_samples.all? { |row|
         elapsed = row["gc_command_seconds"]
         row.fetch("worker_memory")["gc_completed"] == true &&
@@ -90,7 +99,10 @@ module Testbench
       raise Benchmark::Error, "DB isolation audit failed: #{output}" unless status.success? && output.lines.any? { |l| l.strip == "SCALE_DATABASE_EMPTY" }
     end
 
-    def run(counts, memory_state: false, post_reset: false, forced_gc: false)
+    def run(counts, memory_state: false, post_reset: false, forced_gc: false, gc_interval: nil)
+      raise Benchmark::Error, "GC interval requires forced GC mode" if gc_interval && !forced_gc
+      gc_interval ||= 25 if forced_gc
+      gc_ordinals(100, gc_interval) if forced_gc
       post_reset ||= forced_gc
       memory_state ||= post_reset
       raise Benchmark::Error, "Choose 100, 1000 or 10000 in ascending order" unless counts.any? && counts == counts.uniq.sort && (counts - SCALES).empty?
@@ -98,7 +110,7 @@ module Testbench
       FileUtils.mkdir_p(directory)
       FileUtils.cp(File.join(Benchmark::ROOT, "Gemfile.browser_scale.lock"), directory)
       result = { "status" => "running", "scales" => counts, "mode" => "persistent-worker-on; importmap cache and prefetch off",
-        "worker_memory_enabled" => memory_state, "post_reset_enabled" => post_reset, "forced_gc_enabled" => forced_gc, "environment" => Benchmark.environment.merge("node" => Benchmark.capture("node", "--version"),
+        "worker_memory_enabled" => memory_state, "post_reset_enabled" => post_reset, "forced_gc_enabled" => forced_gc, "gc_interval" => gc_interval, "environment" => Benchmark.environment.merge("node" => Benchmark.capture("node", "--version"),
           "npm" => Benchmark.capture("npm", "--version"), "scale_lock_sha256" => Benchmark.file_digest("Gemfile.browser_scale.lock"),
           "workload_sha256" => Benchmark.workload_digest), "samples" => [] }
       save = -> { File.write(File.join(directory, "result.json"), JSON.pretty_generate(result)) }
@@ -116,6 +128,7 @@ module Testbench
               "TESTBENCH_SCALE_POST_RESET_REPORT" => post_reset ? "#{prefix}.post-reset.jsonl" : nil,
               "SPECDRIVE_DIAGNOSTIC_GC" => forced_gc ? "1" : nil,
               "TESTBENCH_SCALE_GC_REPORT" => forced_gc ? "#{prefix}.post-gc.jsonl" : nil,
+              "TESTBENCH_SCALE_GC_INTERVAL" => gc_interval&.to_s,
               "TESTBENCH_SCALE_REPORT" => "#{prefix}.memory.jsonl" })
           row["examples"] = count
           result["samples"] << row
@@ -141,7 +154,7 @@ module Testbench
           end
           if forced_gc
             gc_samples = File.readlines("#{prefix}.post-gc.jsonl").map { |l| JSON.parse(l) }
-            row["post_gc_memory"] = validate_gc_memory(reset_samples, gc_samples)
+            row["post_gc_memory"] = validate_gc_memory(reset_samples, gc_samples, interval: gc_interval)
             row["gc_command_count"] = gc_samples.size
             row["gc_command_total_seconds"] = gc_samples.sum { |sample| sample.fetch("gc_command_seconds") }
           end
@@ -171,7 +184,10 @@ if $PROGRAM_NAME == __FILE__
     memory_state = !!ARGV.delete("--memory-state")
     post_reset = !!ARGV.delete("--post-reset-memory")
     forced_gc = !!ARGV.delete("--forced-gc-memory")
-    Testbench::BrowserScale.run(ARGV.empty? ? [100, 1000] : ARGV.map { |v| Integer(v) }, memory_state: memory_state, post_reset: post_reset, forced_gc: forced_gc)
+    interval_options = ARGV.select { |arg| arg.start_with?("--gc-interval=") }
+    raise ArgumentError, "Only one GC interval is allowed" if interval_options.size > 1
+    gc_interval = Integer(ARGV.delete(interval_options.first).split("=", 2).last) if interval_options.any?
+    Testbench::BrowserScale.run(ARGV.empty? ? [100, 1000] : ARGV.map { |v| Integer(v) }, memory_state: memory_state, post_reset: post_reset, forced_gc: forced_gc, gc_interval: gc_interval)
   rescue Testbench::Benchmark::Error, ArgumentError, SystemCallError, JSON::ParserError => error
     warn error.message
     exit 1
