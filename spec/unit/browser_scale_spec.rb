@@ -29,6 +29,20 @@ RSpec.describe Testbench::BrowserScale do
     samples.last["node_memory_kib"]["VmHWM"] = 1
     expect { described_class.validate_memory(100, samples, evidence) }.to raise_error(Testbench::Benchmark::Error)
   end
+  it "rejects decreasing HWM in normal mode but records it in forced GC mode" do
+    samples.last["node_memory_kib"]["VmHWM"] = 250
+    expect { described_class.validate_memory(100, samples, evidence) }.to raise_error(Testbench::Benchmark::Error, /Peak RSS went backwards/)
+    result = described_class.validate_memory(100, samples, evidence, allow_hwm_decrease: true)
+    expect(result.fetch("node_memory_kib")).to include(
+      "peak_rss_kib" => 275, "hwm_monotonic" => false,
+      "hwm_decreases" => [{"ordinal" => 100, "previous_kib" => 275, "current_kib" => 250}])
+  end
+
+  it "still rejects impossible RSS in forced GC mode" do
+    samples.last["node_memory_kib"]["VmHWM"] = 1
+    expect { described_class.validate_memory(100, samples, evidence, allow_hwm_decrease: true) }.to raise_error(Testbench::Benchmark::Error)
+  end
+
   context "worker heap evidence" do
     before do
       samples.each do |sample|
@@ -92,6 +106,34 @@ RSpec.describe Testbench::BrowserScale do
         reset_samples.last["worker_memory"]["has_document"] = false
         reset_samples.last["worker_memory"]["handles"] = 1
         expect { described_class.validate_post_reset_memory(samples, reset_samples) }.to raise_error(Testbench::Benchmark::Error)
+      end
+      context "forced GC evidence" do
+        let(:gc_samples) do
+          reset_samples.map do |sample|
+            sample.merge("worker_memory" => sample.fetch("worker_memory").merge(
+              "gc_completed" => true, "heapUsed" => 500), "gc_command_seconds" => 0.01)
+          end
+        end
+
+        it "accepts complete paired GC evidence" do
+          expect(described_class.validate_gc_memory(reset_samples, gc_samples).fetch("heapUsed")).to include("last" => 500)
+        end
+
+        it "rejects missing GC completion" do
+          gc_samples.last["worker_memory"].delete("gc_completed")
+          expect { described_class.validate_gc_memory(reset_samples, gc_samples) }.to raise_error(Testbench::Benchmark::Error)
+        end
+
+        it "rejects invalid GC timing" do
+          gc_samples.last["gc_command_seconds"] = -1
+          expect { described_class.validate_gc_memory(reset_samples, gc_samples) }.to raise_error(Testbench::Benchmark::Error)
+        end
+
+        it "rejects missing or mismatched GC observations" do
+          expect { described_class.validate_gc_memory(reset_samples, gc_samples.drop(1)) }.to raise_error(Testbench::Benchmark::Error)
+          gc_samples.last["id"] = "wrong"
+          expect { described_class.validate_gc_memory(reset_samples, gc_samples) }.to raise_error(Testbench::Benchmark::Error)
+        end
       end
     end
   end

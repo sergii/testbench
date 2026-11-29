@@ -18,6 +18,13 @@ module TestbenchScaleProbe
           state.fetch(:worker_started) && state.fetch(:worker_pid) == row.fetch("node_pid")
         row["worker_memory"] = worker.dom_command("memory_state")
         File.open(ENV.fetch("TESTBENCH_SCALE_POST_RESET_REPORT"), "a") { |file| file.puts(JSON.generate(row)) }
+        if ENV["TESTBENCH_SCALE_GC_REPORT"]
+          gc_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          gc_state = worker.dom_command("diagnostic_collect_garbage")
+          elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - gc_started
+          gc_row = row.merge("worker_memory" => gc_state, "gc_command_seconds" => elapsed)
+          File.open(ENV.fetch("TESTBENCH_SCALE_GC_REPORT"), "a") { |file| file.puts(JSON.generate(gc_row)) }
+        end
       end
       result
     end
