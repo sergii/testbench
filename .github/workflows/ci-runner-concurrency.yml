@@ -1,0 +1,39 @@
+name: CI runner concurrency benchmark
+
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/ci_runner/concurrency.py'
+      - 'benchmarks/ci_runner/benchmark.py'
+      - '.github/workflows/ci-runner-concurrency.yml'
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: 'Blacksmith may consume paid credits'
+        type: choice
+        options:
+          - github
+          - blacksmith
+        default: github
+
+permissions:
+  contents: read
+
+jobs:
+  concurrency:
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.provider == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run fixed-work concurrency benchmark
+        env:
+          PROVIDER: ${{ github.event_name == 'workflow_dispatch' && inputs.provider || 'github' }}
+        run: python3 benchmarks/ci_runner/concurrency.py --provider "$PROVIDER" --runs 3 --jobs 8 --units 8 --output runner-concurrency.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-concurrency-${{ github.run_id }}-${{ github.run_attempt }}
+          path: runner-concurrency.json
+          retention-days: 14
