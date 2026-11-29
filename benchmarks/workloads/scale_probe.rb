@@ -18,7 +18,7 @@ module TestbenchScaleProbe
           state.fetch(:worker_started) && state.fetch(:worker_pid) == row.fetch("node_pid")
         row["worker_memory"] = worker.dom_command("memory_state")
         File.open(ENV.fetch("TESTBENCH_SCALE_POST_RESET_REPORT"), "a") { |file| file.puts(JSON.generate(row)) }
-        if ENV["TESTBENCH_SCALE_GC_REPORT"]
+        if ENV["TESTBENCH_SCALE_GC_REPORT"] && TestbenchScaleProbe.gc_due?(row.fetch("ordinal"))
           gc_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           gc_state = worker.dom_command("diagnostic_collect_garbage")
           elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - gc_started
@@ -33,6 +33,12 @@ module TestbenchScaleProbe
       raise "Previous sampled reset missing" if @testbench_post_reset_row
       @testbench_post_reset_row = row
     end
+  end
+
+  def gc_due?(ordinal)
+    interval = Integer(ENV.fetch("TESTBENCH_SCALE_GC_INTERVAL", "25"))
+    limit = Integer(ENV.fetch("TESTBENCH_EXAMPLES"))
+    ordinal == 1 || ordinal == limit || (ordinal % interval).zero?
   end
 
   def capture(example)
