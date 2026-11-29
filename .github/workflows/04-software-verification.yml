@@ -1,5 +1,7 @@
 name: "04 Software Verification"
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:

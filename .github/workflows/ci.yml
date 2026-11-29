@@ -1,39 +1,31 @@
-name: Baseline CI
+name: Baseline Benchmark
 on:
   push:
     branches: [main]
   pull_request:
-
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: baseline-benchmark-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  rspec:
+  benchmark:
     runs-on: ubuntu-24.04
     env:
       RAILS_ENV: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '4.0.10'
           bundler-cache: true
-      - name: Validate developer scripts
-        run: |
-          for script in bin/setup bin/test bin/dev bin/benchmark bin/lib/environment.sh; do bash -n "$script"; done
-          bin/test --help
-          bin/benchmark --help
-      - name: Prepare local baseline twice
+      - name: Prepare local benchmark environment
         run: |
           bin/setup
           bin/setup
-      - name: Verify development seeds and empty test database
-        run: |
-          RAILS_ENV=development bin/rails runner 'abort "Expected exactly three demo companies and deals" unless Company.count == 3 && Deal.count == 3 && Contact.count == 3 && Activity.count == 3 && Organization.count == 1 && User.count == 1 && Membership.count == 1'
-          RAILS_ENV=test bin/rails runner 'abort "Test database contains demo data" unless [Company, Contact, Deal, Activity, Task, Organization, User, Membership].all? { |model| !model.exists? }'
-      - name: Run non-JavaScript specs
-        run: bin/test fast
-      - name: Run Selenium RSpec specs
-        run: bin/test selenium
-      - name: Run Selenium Turnip features
-        run: bin/test gherkin
       - name: Benchmark runner smoke
         run: bin/benchmark run --profile ci-smoke --workload unit --warmup 1 --runs 2 --timeout 120
       - name: Synthetic workload smoke
@@ -48,7 +40,7 @@ jobs:
           bin/benchmark run --profile ci-baseline --workload synthetic-factories --examples 100 --warmup 1 --runs 3 --timeout 300
       - name: Upload benchmark reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: benchmark-smoke
           path: benchmarks/results/
@@ -57,7 +49,7 @@ jobs:
         run: git diff --exit-code -- Gemfile.lock
       - name: Save resolved dependencies and schema
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: baseline-dependencies
           path: |
