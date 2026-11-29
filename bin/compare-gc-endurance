@@ -1,0 +1,42 @@
+# frozen_string_literal: true
+require "json"
+
+counts = ARGV.map { |value| Integer(value) }
+abort "Expected scales" if counts.empty?
+reports = Dir["benchmarks/results/browser-endurance-*/result.json"].map do |path|
+  [path, JSON.parse(File.read(path))]
+end
+
+output = counts.map do |count|
+  arms = [false, true].map do |forced|
+    matches = reports.select do |_, report|
+      report.fetch("scales") == counts && report.fetch("forced_gc_enabled") == forced
+    end
+    abort "Expected exactly one report for #{counts.inspect}, forced=#{forced}" unless matches.size == 1
+    path, report = matches.first
+    abort "Failed report: #{path}" unless report["status"] == "passed" && report["post_reset_enabled"] == true
+    rows = report.fetch("samples").select { |row| row["examples"] == count }
+    abort "Missing or duplicate sample: #{path}" unless rows.size == 1
+    row = rows.first
+    abort "Invalid sample: #{path}" unless row["valid"] == true && row["database_empty_after"] == true && row["exit_status"] == 0
+    [report, row]
+  end
+  (control_report, control), (forced_report, forced) = arms
+  %w[node npm scale_lock_sha256 workload_sha256].each do |key|
+    left = control_report.fetch("environment").fetch(key)
+    right = forced_report.fetch("environment").fetch(key)
+    abort "Environment mismatch: #{key}" unless left && left == right
+  end
+  digest = control.fetch("example_ids_sha256")
+  abort "Different scenario IDs" unless digest == forced.fetch("example_ids_sha256")
+  expected_samples = ([1] + (25..count).step(25).to_a + [count]).uniq.size
+  abort "Incorrect GC sample count" unless forced.fetch("gc_command_count") == expected_samples
+  {
+    "examples" => count, "example_ids_sha256" => digest,
+    "natural" => { "wall_seconds" => control.fetch("wall_seconds"), "post_reset" => control.fetch("post_reset_memory"), "proc_memory" => control.fetch("memory") },
+    "forced" => { "wall_seconds" => forced.fetch("wall_seconds"), "post_reset" => forced.fetch("post_reset_memory"), "post_gc" => forced.fetch("post_gc_memory"), "proc_memory" => forced.fetch("memory"), "gc_command_count" => forced.fetch("gc_command_count"), "gc_command_total_seconds" => forced.fetch("gc_command_total_seconds") }
+  }
+end
+json = JSON.pretty_generate(output)
+File.write("benchmarks/results/gc-comparison-#{counts.join('-')}.json", json)
+puts json
