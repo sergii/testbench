@@ -1,0 +1,64 @@
+{
+  "eur_usd": 1.15,
+  "usd_uah": 43,
+  "electricity_uah_kwh": 4.32,
+  "providers": [
+    {
+      "name": "GitHub Public",
+      "kind": "managed",
+      "rate": 0,
+      "credit": 0,
+      "increment_minutes": 1,
+      "slots": 10,
+      "duration_multiplier": 1
+    },
+    {
+      "name": "GitHub Private",
+      "kind": "managed",
+      "rate": 0.006,
+      "credit": 12,
+      "increment_minutes": 1,
+      "slots": 10,
+      "duration_multiplier": 1
+    },
+    {
+      "name": "Blacksmith 2 CPU",
+      "kind": "managed",
+      "rate": 0.004,
+      "credit": 12,
+      "increment_minutes": 1,
+      "slots": 10,
+      "duration_multiplier": 1
+    },
+    {
+      "name": "Blacksmith 4 CPU",
+      "kind": "managed",
+      "rate": 0.008,
+      "credit": 12,
+      "increment_minutes": 1,
+      "slots": 10,
+      "duration_multiplier": 1
+    },
+    {
+      "name": "Hetzner CX43",
+      "kind": "fixed",
+      "monthly_eur": 16.49,
+      "slots": 2,
+      "duration_multiplier": 1
+    },
+    {
+      "name": "UpCloud 4 CPU",
+      "kind": "fixed",
+      "monthly_eur": 28,
+      "slots": 2,
+      "duration_multiplier": 1
+    },
+    {
+      "name": "Home",
+      "kind": "home",
+      "average_watts": 40,
+      "slots": 2,
+      "duration_multiplier": 1
+    }
+  ]
+}
