@@ -1,0 +1,7 @@
+# Phase 17b: matched 10k interval validation
+
+Phase 17a (PR #32, run 46218289475) completed both reversed-order 1000-case blocks. Interval 500 had sampled post-reset maximum RSS 347.8 / 330.2 MiB and same-block wall overhead +1.20 / +2.05%; interval 1000 had 331.0 / 369.3 MiB and +2.68 / +1.58%. Interval 25 had the lowest late-quarter RSS medians (287.8 / 238.0 MiB) but +4.56 / +8.40% overhead.
+
+This workflow tests natural, 500, 1000, 25 on the same runner, 10000 examples each. Natural is the contemporaneous control; 25 is the prior long-run reference. Counts of explicit collections are 0, 21, 11, 401 respectively. Start/end calls remain diagnostic, not a production recommendation. Keep sampling fixed every 25, and validate exact scenario identity, lock, workload, environment, single worker and database isolation. Each arm starts a fresh process. All raw observations and comparison JSON are archived.
+
+Evaluate maximum sampled pre-GC RSS and late-quarter median RSS against natural and 25; examine early-to-late RSS and post-GC heap trends, command overhead and total wall time. No numerical production memory budget has been specified. Do not choose a default from this single ordered block: runner drift, natural GC variability, unobserved peaks and diagnostic endpoint calls limit interpretation. Replicate shortlisted policy before enabling by default; do not change SpecDrive in this PR.
