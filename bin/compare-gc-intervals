@@ -6,8 +6,10 @@ when []
   [1000, [nil, 25, 50, 100, 250, 500, 1000], "gc-interval-comparison.json"]
 when ["--long"]
   [10000, [nil, 25, 500, 1000], "gc-interval-comparison-10000.json"]
+when ["--replicate"]
+  [10000, [nil, 25, 1000], "gc-interval-replication-10000.json"]
 else
-  abort "Usage: ruby bin/compare-gc-intervals [--long]"
+  abort "Usage: ruby bin/compare-gc-intervals [--long|--replicate]"
 end
 reports = Dir["benchmarks/results/browser-endurance-*/result.json"].map { |p| JSON.parse(File.read(p)) }
 abort "Unexpected number of reports" unless reports.size == intervals.size
