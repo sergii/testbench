@@ -29,4 +29,38 @@ RSpec.describe Testbench::BrowserScale do
     samples.last["node_memory_kib"]["VmHWM"] = 1
     expect { described_class.validate_memory(100, samples, evidence) }.to raise_error(Testbench::Benchmark::Error)
   end
+  context "worker heap evidence" do
+    before do
+      samples.each do |sample|
+        sample["worker_memory"] = {
+          "pid" => 42, "rss" => 5000, "heapTotal" => 3000, "heapUsed" => 2000,
+          "external" => 100, "arrayBuffers" => 50, "handles" => 3,
+          "pending_requests" => 0, "active_fetches" => 0, "error_listeners" => 0,
+          "has_document" => true, "confirm_armed" => false
+        }
+      end
+    end
+
+    it "reports heap and resource counters separately from proc RSS" do
+      samples.last["worker_memory"]["heapUsed"] = 2500
+      result = described_class.validate_worker_memory(samples)
+      expect(result.fetch("heapUsed")).to include("first" => 2000, "last" => 2500)
+      expect(result.fetch("pending_requests")).to include("max" => 0)
+    end
+
+    it "rejects a mismatched worker PID" do
+      samples.last["worker_memory"]["pid"] = 43
+      expect { described_class.validate_worker_memory(samples) }.to raise_error(Testbench::Benchmark::Error)
+    end
+
+    it "rejects missing metrics" do
+      samples.last["worker_memory"].delete("arrayBuffers")
+      expect { described_class.validate_worker_memory(samples) }.to raise_error(Testbench::Benchmark::Error)
+    end
+
+    it "rejects heap usage exceeding total heap" do
+      samples.last["worker_memory"]["heapUsed"] = 4000
+      expect { described_class.validate_worker_memory(samples) }.to raise_error(Testbench::Benchmark::Error)
+    end
+  end
 end
