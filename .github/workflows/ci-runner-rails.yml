@@ -1,0 +1,52 @@
+name: CI runner Rails workload
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ci-runner-rails.yml'
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: 'Blacksmith may consume paid credits'
+        type: choice
+        options:
+          - github
+          - blacksmith
+        default: github
+
+permissions:
+  contents: read
+
+jobs:
+  rails:
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.provider == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    env:
+      PROVIDER: ${{ github.event_name == 'workflow_dispatch' && inputs.provider || 'github' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '.ruby-version'
+          bundler-cache: false
+      - name: Prepare isolated TestBench databases
+        run: |
+          mkdir -p runner-metrics
+          /usr/bin/time -o runner-metrics/setup-seconds.txt -f '%e' bin/setup
+      - name: Rails and PostgreSQL workloads
+        run: |
+          bin/benchmark run --profile "$PROVIDER" --workload fast --warmup 1 --runs 3 --run-id runner-fast
+          bin/benchmark run --profile "$PROVIDER" --workload synthetic-db --examples 1000 --warmup 1 --runs 3 --run-id runner-db
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rails-runner-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            runner-metrics/
+            benchmarks/results/runner-fast/
+            benchmarks/results/runner-db/
+          retention-days: 14
+      - name: Remove disposable database
+        if: always()
+        run: docker compose down -v
