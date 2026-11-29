@@ -4,15 +4,24 @@ on:
   pull_request:
     paths:
       - 'benchmarks/ci_runner/replication.py'
+      - 'benchmarks/ci_runner/test_replication.py'
       - '.github/workflows/ci-runner-replication.yml'
   workflow_dispatch:
+    inputs:
+      provider:
+        description: 'Blacksmith may consume paid credits; select only after billing approval'
+        type: choice
+        options: [github, blacksmith]
+        default: github
 
 permissions:
   contents: read
 
 jobs:
   replicate:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.provider == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    env:
+      PROVIDER: ${{ github.event_name == 'workflow_dispatch' && inputs.provider || 'github' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -36,18 +45,18 @@ jobs:
           rustup toolchain install 1.85.1 --profile minimal
           mkdir -p replica
       - name: Hardware and runtime
-        run: python3 benchmarks/ci_runner/benchmark.py --provider github --workers 4 --runs 5 --disk-dir "$RUNNER_TEMP" --output replica/hardware.json
+        run: python3 benchmarks/ci_runner/benchmark.py --provider "$PROVIDER" --workers 4 --runs 5 --disk-dir "$RUNNER_TEMP" --output replica/hardware.json
       - name: Rust and Docker
-        run: python3 benchmarks/ci_runner/builds.py --provider github --workers 4 --runs 3 --output replica/builds.json
+        run: python3 benchmarks/ci_runner/builds.py --provider "$PROVIDER" --workers 4 --runs 3 --output replica/builds.json
       - name: Paired cache
-        run: python3 benchmarks/ci_runner/cache.py --provider github --workers 4 --runs 5 --output replica/cache.json
+        run: python3 benchmarks/ci_runner/cache.py --provider "$PROVIDER" --workers 4 --runs 5 --output replica/cache.json
       - name: CPU concurrency
-        run: python3 benchmarks/ci_runner/concurrency.py --provider github --runs 3 --jobs 8 --units 8 --output replica/concurrency.json
+        run: python3 benchmarks/ci_runner/concurrency.py --provider "$PROVIDER" --runs 3 --jobs 8 --units 8 --output replica/concurrency.json
       - name: Rails and PostgreSQL
         run: |
           /usr/bin/time -o replica/setup-seconds.txt -f '%e' bin/setup
-          bin/benchmark run --profile github --workload fast --warmup 1 --runs 3 --run-id replica-fast
-          bin/benchmark run --profile github --workload synthetic-db --examples 1000 --warmup 1 --runs 3 --run-id replica-db
+          bin/benchmark run --profile "$PROVIDER" --workload fast --warmup 1 --runs 3 --run-id replica-fast
+          bin/benchmark run --profile "$PROVIDER" --workload synthetic-db --examples 1000 --warmup 1 --runs 3 --run-id replica-db
           cp benchmarks/results/replica-fast/result.json replica/rails-fast.json
           cp benchmarks/results/replica-db/result.json replica/rails-db.json
       - uses: actions/upload-artifact@v4
@@ -62,6 +71,8 @@ jobs:
 
   summarize:
     needs: replicate
+    env:
+      PROVIDER: ${{ github.event_name == 'workflow_dispatch' && inputs.provider || 'github' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -70,8 +81,10 @@ jobs:
         with:
           pattern: replica-*
           path: replicas
+      - name: Aggregator regression tests
+        run: python3 -m unittest discover -s benchmarks/ci_runner -p 'test_replication.py'
       - name: Validate and summarize
-        run: python3 benchmarks/ci_runner/replication.py replicas --provider github --expected 5 --output replication-summary.json
+        run: python3 benchmarks/ci_runner/replication.py replicas --provider "$PROVIDER" --expected 5 --output replication-summary.json
       - uses: actions/upload-artifact@v4
         with:
           name: replication-summary
