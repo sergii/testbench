@@ -43,6 +43,13 @@ RSpec.describe Testbench::BrowserScale do
     expect { described_class.validate_memory(100, samples, evidence, allow_hwm_decrease: true) }.to raise_error(Testbench::Benchmark::Error)
   end
 
+  it "schedules initial, periodic, and terminal GC independently of memory samples" do
+    expect(described_class.gc_ordinals(1000, 25).size).to eq(41)
+    expect(described_class.gc_ordinals(1000, 250)).to eq([1, 250, 500, 750, 1000])
+    expect(described_class.gc_ordinals(100, 1000)).to eq([1, 100])
+    expect { described_class.gc_ordinals(1000, 30) }.to raise_error(Testbench::Benchmark::Error)
+  end
+
   context "worker heap evidence" do
     before do
       samples.each do |sample|
@@ -117,6 +124,13 @@ RSpec.describe Testbench::BrowserScale do
 
         it "accepts complete paired GC evidence" do
           expect(described_class.validate_gc_memory(reset_samples, gc_samples).fetch("heapUsed")).to include("last" => 500)
+        end
+
+        it "accepts only scheduled GC observations at a longer interval" do
+          subset = gc_samples.select { |row| [1, 50, 100].include?(row.fetch("ordinal")) }
+          expect(described_class.validate_gc_memory(reset_samples, subset, interval: 50).fetch("heapUsed")).to include("last" => 500)
+          expect { described_class.validate_gc_memory(reset_samples, gc_samples, interval: 50) }.to raise_error(Testbench::Benchmark::Error)
+          expect { described_class.validate_gc_memory(reset_samples, subset.drop(1), interval: 50) }.to raise_error(Testbench::Benchmark::Error)
         end
 
         it "rejects missing GC completion" do
