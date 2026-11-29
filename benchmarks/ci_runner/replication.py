@@ -56,8 +56,10 @@ def summarize(root, expected, provider):
         for name in ("fast", "db"):
             record = load(folder / f"rails-{name}.json")
             require(record["status"] == "passed" and record["format_version"] == 1, f"Rails failed: {folder}/{name}")
+            require(record["options"].get("examples") == (1000 if name == "db" else None), f"Unexpected example scale: {folder}/{name}")
             match(f"rails-{name}.signature", {
-                "options": {k: record["options"][k] for k in ("workload", "seed", "runs", "warmup", "examples")},
+                "options": {k: record["options"][k] for k in ("workload", "seed", "runs", "warmup")},
+                "examples": record["options"].get("examples"),
                 "workload_sha256": record["workload_sha256"],
                 "example_count": record["example_count"],
                 "example_ids_sha256": record["example_ids_sha256"],
