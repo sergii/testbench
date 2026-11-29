@@ -1,0 +1,37 @@
+# frozen_string_literal: true
+require "json"
+
+intervals = [nil, 25, 50, 100, 250, 500, 1000]
+reports = Dir["benchmarks/results/browser-endurance-*/result.json"].map { |p| JSON.parse(File.read(p)) }
+abort "Unexpected number of reports" unless reports.size == intervals.size
+reference = nil
+rows = intervals.map do |interval|
+  matches = reports.select { |r| r.fetch("gc_interval") == interval }
+  abort "Missing or duplicate interval #{interval.inspect}" unless matches.size == 1
+  report = matches.first
+  abort "Invalid report" unless report["status"] == "passed" && report["scales"] == [1000] &&
+    report["post_reset_enabled"] == true && report["forced_gc_enabled"] == !interval.nil?
+  samples = report.fetch("samples")
+  abort "Unexpected samples" unless samples.size == 1
+  row = samples.first
+  abort "Invalid sample" unless row["examples"] == 1000 && row["valid"] == true &&
+    row["database_empty_after"] == true && row["exit_status"] == 0
+  identity = report.fetch("environment").values_at("node", "npm", "scale_lock_sha256", "workload_sha256") + [row.fetch("example_ids_sha256")]
+  abort "Missing identity" if identity.any?(&:nil?)
+  reference ||= identity
+  abort "Mismatched workload or environment" unless reference == identity
+  expected = interval ? ([1] + (interval..1000).step(interval).to_a + [1000]).uniq.size : 0
+  abort "Wrong GC count" unless row.fetch("gc_command_count", 0) == expected
+  rss = row.fetch("post_reset_memory").fetch("rss")
+  { "interval" => interval, "wall_seconds" => row.fetch("wall_seconds"),
+    "examples_per_second" => row.fetch("examples_per_second"),
+    "pre_gc_rss_max_bytes" => rss.fetch("max"),
+    "pre_gc_rss_last_bytes" => rss.fetch("last"),
+    "pre_gc_rss_last_quarter_median_bytes" => rss.fetch("last_quarter_median"),
+    "post_gc" => row["post_gc_memory"],
+    "gc_calls" => expected, "gc_command_total_seconds" => row.fetch("gc_command_total_seconds", 0),
+    "proc_memory" => row.fetch("memory"), "example_ids_sha256" => row.fetch("example_ids_sha256") }
+end
+json = JSON.pretty_generate(rows)
+File.write("benchmarks/results/gc-interval-comparison.json", json)
+puts json
