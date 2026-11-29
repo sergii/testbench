@@ -1,0 +1,37 @@
+name: "05 Supply Chain Assurance"
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-assurance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  locked-dependencies:
+    name: "Locked dependencies (partial)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Execute check
+        shell: bash
+        run: |
+          mkdir -p tmp/assurance
+          BUNDLE_FROZEN=true bundle check
+          git diff --exit-code -- Gemfile.lock
+          cp Gemfile.lock tmp/assurance/Gemfile.lock
+          echo 'Scope: locked dependency availability; no vulnerability or provenance claim.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: 05-locked-dependencies
+          path: tmp/assurance/
+          if-no-files-found: warn
+          retention-days: 14

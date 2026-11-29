@@ -1,0 +1,31 @@
+name: "08 Documentation Assurance"
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-assurance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source-links:
+    name: "Internal links (partial)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Execute check
+        shell: bash
+        run: |
+          mkdir -p tmp/assurance
+          python3 script/assurance/docs.py 2>&1 | tee tmp/assurance/documentation.log
+          echo 'Relative Markdown links only; anchors and rendered site not checked.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: 08-source-links
+          path: tmp/assurance/
+          if-no-files-found: warn
+          retention-days: 14

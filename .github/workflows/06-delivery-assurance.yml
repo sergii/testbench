@@ -1,0 +1,51 @@
+name: "06 Delivery Assurance"
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-assurance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  environment:
+    name: "Test environment setup and seed isolation"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RAILS_ENV: test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Prepare isolated PostgreSQL environment
+        run: bin/setup
+      - name: Execute check
+        shell: bash
+        run: |
+          mkdir -p tmp/assurance
+          bin/setup
+          RAILS_ENV=development bin/rails runner 'abort "Expected exactly three demo companies and deals" unless Company.count == 3 && Deal.count == 3 && Contact.count == 3 && Activity.count == 3 && Organization.count == 1 && User.count == 1 && Membership.count == 1'
+          RAILS_ENV=test bin/rails runner 'abort "Test database contains demo data" unless [Company, Contact, Deal, Activity, Task, Organization, User, Membership].all? { |model| !model.exists? }'
+          echo 'Repeated setup and seed isolation verified; not a production build.' >> "$GITHUB_STEP_SUMMARY"
+          cp db/schema.rb tmp/assurance/schema.rb
+      - name: Verify dependency lock remains unchanged
+        if: always()
+        run: git diff --exit-code -- Gemfile.lock
+      - name: PostgreSQL logs
+        if: failure()
+        run: docker compose logs postgres
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: 06-environment
+          path: tmp/assurance/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Stop isolated PostgreSQL
+        if: always()
+        run: docker compose down -v

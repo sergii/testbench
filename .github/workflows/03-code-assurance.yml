@@ -1,0 +1,31 @@
+name: "03 Code Assurance"
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-assurance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  syntax:
+    name: "Ruby and shell syntax"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Execute check
+        shell: bash
+        run: |
+          mkdir -p tmp/assurance
+          git ls-files -z '*.rb' | xargs -0 -r -n 1 ruby -c
+          for script in bin/setup bin/test bin/dev bin/benchmark bin/lib/environment.sh; do bash -n "$script"; done
+          bin/test --help
+          bin/benchmark --help
+          python3 script/assurance/test_github_reporting.py

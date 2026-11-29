@@ -1,0 +1,130 @@
+name: "04 Software Verification"
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-assurance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  bv-gherkin:
+    name: "BV / Executable Gherkin"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RAILS_ENV: test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Prepare isolated PostgreSQL environment
+        run: bin/setup
+      - name: Execute check
+        shell: bash
+        run: |
+          mkdir -p tmp/assurance
+          bin/test gherkin --format documentation --format json --out tmp/assurance/gherkin.json
+      - name: Publish native test summary
+        if: always()
+        run: python3 script/assurance/rspec_summary.py tmp/assurance/gherkin.json
+      - name: Verify dependency lock remains unchanged
+        if: always()
+        run: git diff --exit-code -- Gemfile.lock
+      - name: PostgreSQL logs
+        if: failure()
+        run: docker compose logs postgres
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: 04-bv-gherkin
+          path: tmp/assurance/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Stop isolated PostgreSQL
+        if: always()
+        run: docker compose down -v
+  bv-browser:
+    name: "BV / Browser acceptance (Selenium)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RAILS_ENV: test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Prepare isolated PostgreSQL environment
+        run: bin/setup
+      - name: Execute check
+        shell: bash
+        run: |
+          mkdir -p tmp/assurance
+          bin/test selenium --format documentation --format json --out tmp/assurance/selenium.json
+      - name: Publish native test summary
+        if: always()
+        run: python3 script/assurance/rspec_summary.py tmp/assurance/selenium.json
+      - name: Verify dependency lock remains unchanged
+        if: always()
+        run: git diff --exit-code -- Gemfile.lock
+      - name: PostgreSQL logs
+        if: failure()
+        run: docker compose logs postgres
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: 04-bv-browser
+          path: tmp/assurance/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Stop isolated PostgreSQL
+        if: always()
+        run: docker compose down -v
+  iv-rspec:
+    name: "IV / RSpec non-JavaScript suite"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RAILS_ENV: test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Prepare isolated PostgreSQL environment
+        run: bin/setup
+      - name: Execute check
+        shell: bash
+        run: |
+          mkdir -p tmp/assurance
+          bin/test fast --format documentation --format json --out tmp/assurance/fast.json
+      - name: Publish native test summary
+        if: always()
+        run: python3 script/assurance/rspec_summary.py tmp/assurance/fast.json
+      - name: Verify dependency lock remains unchanged
+        if: always()
+        run: git diff --exit-code -- Gemfile.lock
+      - name: PostgreSQL logs
+        if: failure()
+        run: docker compose logs postgres
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: 04-iv-rspec
+          path: tmp/assurance/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Stop isolated PostgreSQL
+        if: always()
+        run: docker compose down -v
