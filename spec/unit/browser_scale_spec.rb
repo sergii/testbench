@@ -29,6 +29,20 @@ RSpec.describe Testbench::BrowserScale do
     samples.last["node_memory_kib"]["VmHWM"] = 1
     expect { described_class.validate_memory(100, samples, evidence) }.to raise_error(Testbench::Benchmark::Error)
   end
+  it "rejects decreasing HWM in normal mode but records it in forced GC mode" do
+    samples.last["node_memory_kib"]["VmHWM"] = 250
+    expect { described_class.validate_memory(100, samples, evidence) }.to raise_error(Testbench::Benchmark::Error, /Peak RSS went backwards/)
+    result = described_class.validate_memory(100, samples, evidence, allow_hwm_decrease: true)
+    expect(result.fetch("node_memory_kib")).to include(
+      "peak_rss_kib" => 275, "hwm_monotonic" => false,
+      "hwm_decreases" => [{"ordinal" => 100, "previous_kib" => 275, "current_kib" => 250}])
+  end
+
+  it "still rejects impossible RSS in forced GC mode" do
+    samples.last["node_memory_kib"]["VmHWM"] = 1
+    expect { described_class.validate_memory(100, samples, evidence, allow_hwm_decrease: true) }.to raise_error(Testbench::Benchmark::Error)
+  end
+
   context "worker heap evidence" do
     before do
       samples.each do |sample|
