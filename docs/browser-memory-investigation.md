@@ -27,3 +27,10 @@ Both revisions show nine handles and zero pending requests, active fetches and e
 ## Phase 16b: Paired actual reset evidence
 
 Run `bin/benchmark-browser-scale --post-reset-memory 100 1000`. The same pre-reset probe arms a one-shot observer on the current driver. It records the existing Capybara reset call after super returns, without issuing an extra reset or creating a new worker. The gate requires exact ordinal, example ID, Node and Ruby PID pairing and zero tracked handles, pending requests, active fetches and error listeners, with no active document or armed confirmation. The raw post-reset JSONL is separate, so pre-reset samples survive a failing reset. Summary includes the same byte/count metrics as Phase 16a. The CI matrix adds this mode to each existing pin (2,200 additional scenarios). Natural GC only; this cannot establish which objects survive a full GC.
+
+
+## Phase 16c: Explicit GC after actual reset
+
+Use `bin/benchmark-browser-scale --forced-gc-memory 100 1000` with the experimental SpecDrive pin 04b4db4 (PR #43). The dedicated workflow substitutes that immutable pin only on the runner, and runs a natural-GC control and a forced-GC arm on the same runner and pin. Both use identical test IDs, workload, reset observation and existing correctness gates. The child environment enables the diagnostic command only in the forced arm. At every existing sampled ordinal, collect pre-reset, post-reset and post-GC memory counters, preserving identity and Node PID. Require explicit GC completion and quiescent tracked resource counters; record elapsed command time (including IPC), count and total. Raw JSONL remains separate.
+
+This is an ordered, single-run diagnostic comparison, not an estimate of normal GC overhead or a proof that there are no leaks. Forced GC changes runtime behavior and timing; it is not a proposed default or fix. A flat post-GC heap at 1000 examples cannot rule out longer-duration growth, native allocations, or retained objects hidden by aggregate measurements. Review raw trends before a larger run; do not merge the engine experiment or this stacked PR until prerequisite evidence is reviewed.
