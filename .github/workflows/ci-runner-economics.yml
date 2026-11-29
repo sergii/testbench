@@ -1,0 +1,35 @@
+name: CI runner economics model
+
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/ci_runner/economics.py'
+      - 'benchmarks/ci_runner/test_economics.py'
+      - 'benchmarks/ci_runner/providers.json'
+      - '.github/workflows/ci-runner-economics.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  economics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify model
+        run: python3 -m unittest discover -s benchmarks/ci_runner -p 'test_economics.py'
+      - name: Generate scenarios
+        run: |
+          python3 benchmarks/ci_runner/economics.py --output economics/intensive.json
+          python3 benchmarks/ci_runner/economics.py --interval 600 --jobs 1 --job-minutes 5 --output economics/manual.json
+          python3 benchmarks/ci_runner/economics.py --job-minutes 5 --output economics/overload.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-economics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: economics/
+          retention-days: 14

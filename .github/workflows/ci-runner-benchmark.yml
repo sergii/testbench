@@ -1,0 +1,46 @@
+name: CI runner provider benchmark
+
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/ci_runner/**'
+      - 'docs/ci-runner-benchmark.md'
+      - '.github/workflows/ci-runner-benchmark.yml'
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: 'Runner provider (Blacksmith may consume paid credits)'
+        type: choice
+        options:
+          - github
+          - blacksmith
+        default: github
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.provider == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run benchmark
+        env:
+          PROVIDER: ${{ github.event_name == 'workflow_dispatch' && inputs.provider || 'github' }}
+        run: |
+          python3 benchmarks/ci_runner/benchmark.py --provider "$PROVIDER" --workers 4 --runs 5 --disk-dir "$RUNNER_TEMP" --output runner-result.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-benchmark-${{ github.run_id }}-${{ github.run_attempt }}
+          path: runner-result.json
+          retention-days: 14

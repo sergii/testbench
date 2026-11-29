@@ -1,0 +1,40 @@
+name: CI runner Rust and Docker workload
+
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/ci_runner/builds.py'
+      - '.github/workflows/ci-runner-builds.yml'
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: 'Blacksmith may consume paid credits'
+        type: choice
+        options:
+          - github
+          - blacksmith
+        default: github
+
+permissions:
+  contents: read
+
+jobs:
+  builds:
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.provider == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.85.1 --profile minimal
+      - name: Run build probes
+        env:
+          PROVIDER: ${{ github.event_name == 'workflow_dispatch' && inputs.provider || 'github' }}
+        run: python3 benchmarks/ci_runner/builds.py --provider "$PROVIDER" --workers 4 --runs 3 --output runner-builds.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-builds-${{ github.run_id }}-${{ github.run_attempt }}
+          path: runner-builds.json
+          retention-days: 14
