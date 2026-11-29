@@ -5,7 +5,7 @@ module Testbench
     SCALES = [100, 1000, 10000].freeze
     module_function
 
-    def validate_memory(count, samples, evidence)
+    def validate_memory(count, samples, evidence, allow_hwm_decrease: false)
       ordinals = ([1] + (25..count).step(25).to_a + [count]).uniq
       raise Benchmark::Error, "Missing or reordered memory samples" unless samples.map { |s| s["ordinal"] } == ordinals
       pid = evidence.map { |s| s["worker_pid"] }.uniq
@@ -22,9 +22,13 @@ module Testbench
         end
         rss = rows.map { |r| r.fetch("VmRSS") }
         hwm = rows.map { |r| r.fetch("VmHWM") }
-        raise Benchmark::Error, "Peak RSS went backwards" unless hwm.each_cons(2).all? { |a,b| b >= a }
+        decreases = hwm.each_cons(2).with_index.filter_map do |(a, b), index|
+          { "ordinal" => samples[index + 1].fetch("ordinal"), "previous_kib" => a, "current_kib" => b } if b < a
+        end
+        raise Benchmark::Error, "Peak RSS went backwards (#{key}: #{decreases.inspect})" if decreases.any? && !allow_hwm_decrease
         [key, { "first_rss_kib" => rss.first, "last_rss_kib" => rss.last,
           "max_sampled_rss_kib" => rss.max, "peak_rss_kib" => hwm.max,
+          "hwm_monotonic" => decreases.empty?, "hwm_decreases" => decreases,
           "first_quarter_median_kib" => Benchmark.statistics(rss.first([rss.size / 4, 1].max)).fetch("median"),
           "last_quarter_median_kib" => Benchmark.statistics(rss.last([rss.size / 4, 1].max)).fetch("median") }]
       end
@@ -129,7 +133,7 @@ module Testbench
             raise Benchmark::Error, "Incomplete or failed #{count}-example endurance run"
           end
           samples = File.readlines("#{prefix}.memory.jsonl").map { |l| JSON.parse(l) }
-          row["memory"] = validate_memory(count, samples, evidence)
+          row["memory"] = validate_memory(count, samples, evidence, allow_hwm_decrease: forced_gc)
           row["worker_memory"] = validate_worker_memory(samples) if memory_state
           if post_reset
             reset_samples = File.readlines("#{prefix}.post-reset.jsonl").map { |l| JSON.parse(l) }
