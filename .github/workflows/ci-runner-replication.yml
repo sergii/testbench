@@ -1,0 +1,79 @@
+name: CI runner replication
+
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/ci_runner/replication.py'
+      - '.github/workflows/ci-runner-replication.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replicate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        replica: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '.ruby-version'
+          bundler-cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare Rust and output directory
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          mkdir -p replica
+      - name: Hardware and runtime
+        run: python3 benchmarks/ci_runner/benchmark.py --provider github --workers 4 --runs 5 --disk-dir "$RUNNER_TEMP" --output replica/hardware.json
+      - name: Rust and Docker
+        run: python3 benchmarks/ci_runner/builds.py --provider github --workers 4 --runs 3 --output replica/builds.json
+      - name: Paired cache
+        run: python3 benchmarks/ci_runner/cache.py --provider github --workers 4 --runs 5 --output replica/cache.json
+      - name: CPU concurrency
+        run: python3 benchmarks/ci_runner/concurrency.py --provider github --runs 3 --jobs 8 --units 8 --output replica/concurrency.json
+      - name: Rails and PostgreSQL
+        run: |
+          /usr/bin/time -o replica/setup-seconds.txt -f '%e' bin/setup
+          bin/benchmark run --profile github --workload fast --warmup 1 --runs 3 --run-id replica-fast
+          bin/benchmark run --profile github --workload synthetic-db --examples 1000 --warmup 1 --runs 3 --run-id replica-db
+          cp benchmarks/results/replica-fast/result.json replica/rails-fast.json
+          cp benchmarks/results/replica-db/result.json replica/rails-db.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: replica-${{ matrix.replica }}
+          path: replica/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove disposable database
+        if: always()
+        run: docker compose down -v
+
+  summarize:
+    needs: replicate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: replica-*
+          path: replicas
+      - name: Validate and summarize
+        run: python3 benchmarks/ci_runner/replication.py replicas --provider github --expected 5 --output replication-summary.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: replication-summary
+          path: replication-summary.json
+          retention-days: 14
