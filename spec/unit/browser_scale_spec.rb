@@ -62,5 +62,37 @@ RSpec.describe Testbench::BrowserScale do
       samples.last["worker_memory"]["heapUsed"] = 4000
       expect { described_class.validate_worker_memory(samples) }.to raise_error(Testbench::Benchmark::Error)
     end
+    context "post-reset evidence" do
+      let(:reset_samples) do
+        samples.map do |sample|
+          sample.merge("worker_memory" => sample.fetch("worker_memory").merge(
+            "has_document" => false, "handles" => 0, "heapUsed" => 1000))
+        end
+      end
+
+      it "accepts matched clean reset observations" do
+        result = described_class.validate_post_reset_memory(samples, reset_samples)
+        expect(result.fetch("handles")).to include("max" => 0)
+        expect(result.fetch("heapUsed")).to include("last" => 1000)
+      end
+
+      it "rejects missing or reordered reset observations" do
+        expect { described_class.validate_post_reset_memory(samples, reset_samples.drop(1)) }.to raise_error(Testbench::Benchmark::Error)
+        expect { described_class.validate_post_reset_memory(samples, reset_samples.reverse) }.to raise_error(Testbench::Benchmark::Error)
+      end
+
+      it "rejects a different worker" do
+        reset_samples.last["node_pid"] = 43
+        expect { described_class.validate_post_reset_memory(samples, reset_samples) }.to raise_error(Testbench::Benchmark::Error)
+      end
+
+      it "rejects a surviving document or tracked resource" do
+        reset_samples.last["worker_memory"]["has_document"] = true
+        expect { described_class.validate_post_reset_memory(samples, reset_samples) }.to raise_error(Testbench::Benchmark::Error)
+        reset_samples.last["worker_memory"]["has_document"] = false
+        reset_samples.last["worker_memory"]["handles"] = 1
+        expect { described_class.validate_post_reset_memory(samples, reset_samples) }.to raise_error(Testbench::Benchmark::Error)
+      end
+    end
   end
 end

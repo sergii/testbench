@@ -12,7 +12,7 @@ on:
 jobs:
   memory:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +42,8 @@ jobs:
         run: bin/benchmark-browser-scale 100 1000
       - name: Sample worker heap and retained-resource counters
         run: bin/benchmark-browser-scale --memory-state 100 1000
+      - name: Sample before and after actual Capybara reset
+        run: bin/benchmark-browser-scale --post-reset-memory 100 1000
       - if: always()
         uses: actions/upload-artifact@v4
         with:

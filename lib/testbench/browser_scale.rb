@@ -51,6 +51,22 @@ module Testbench
       end
     end
 
+    def validate_post_reset_memory(before, after)
+      identity = %w[ordinal id node_pid ruby_pid]
+      unless before.map { |row| row.values_at(*identity) } == after.map { |row| row.values_at(*identity) }
+        raise Benchmark::Error, "Missing or mismatched post-reset samples"
+      end
+      summary = validate_worker_memory(after)
+      unless after.all? { |row|
+        state = row.fetch("worker_memory")
+        state["has_document"] == false && state["confirm_armed"] == false &&
+          %w[handles pending_requests active_fetches error_listeners].all? { |key| state[key] == 0 }
+      }
+        raise Benchmark::Error, "Worker retained tracked resources after reset"
+      end
+      summary
+    end
+
     def audit_database!
       source = 'c=ActiveRecord::Base.connection; abort "Wrong database" unless c.select_value("SELECT current_database()") == "testbench_test"; dirty=(c.tables-%w[schema_migrations ar_internal_metadata]).select { |t| c.select_value("SELECT EXISTS (SELECT 1 FROM #{c.quote_table_name(t)})") }; abort "Dirty database: #{dirty.join(", ")}" unless dirty.empty?; puts "SCALE_DATABASE_EMPTY"'
       output, status = Open3.capture2e({ "RAILS_ENV" => "test", "RACK_ENV" => "test" },
@@ -58,13 +74,14 @@ module Testbench
       raise Benchmark::Error, "DB isolation audit failed: #{output}" unless status.success? && output.lines.any? { |l| l.strip == "SCALE_DATABASE_EMPTY" }
     end
 
-    def run(counts, memory_state: false)
+    def run(counts, memory_state: false, post_reset: false)
+      memory_state ||= post_reset
       raise Benchmark::Error, "Choose 100, 1000 or 10000 in ascending order" unless counts.any? && counts == counts.uniq.sort && (counts - SCALES).empty?
       directory = File.join(Benchmark::ROOT, "benchmarks/results", "browser-endurance-#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{SecureRandom.hex(4)}")
       FileUtils.mkdir_p(directory)
       FileUtils.cp(File.join(Benchmark::ROOT, "Gemfile.browser_scale.lock"), directory)
       result = { "status" => "running", "scales" => counts, "mode" => "persistent-worker-on; importmap cache and prefetch off",
-        "worker_memory_enabled" => memory_state, "environment" => Benchmark.environment.merge("node" => Benchmark.capture("node", "--version"),
+        "worker_memory_enabled" => memory_state, "post_reset_enabled" => post_reset, "environment" => Benchmark.environment.merge("node" => Benchmark.capture("node", "--version"),
           "npm" => Benchmark.capture("npm", "--version"), "scale_lock_sha256" => Benchmark.file_digest("Gemfile.browser_scale.lock"),
           "workload_sha256" => Benchmark.workload_digest), "samples" => [] }
       save = -> { File.write(File.join(directory, "result.json"), JSON.pretty_generate(result)) }
@@ -79,6 +96,7 @@ module Testbench
             env: { "TESTBENCH_EXAMPLES" => count.to_s, "TESTBENCH_BROWSER_DRIVER" => "specdrive",
               "TESTBENCH_BROWSER_REUSE" => "on", "TESTBENCH_BROWSER_REPORT" => "#{prefix}.browser.jsonl",
               "TESTBENCH_SCALE_MEMORY_STATE" => memory_state ? "1" : "0",
+              "TESTBENCH_SCALE_POST_RESET_REPORT" => post_reset ? "#{prefix}.post-reset.jsonl" : nil,
               "TESTBENCH_SCALE_REPORT" => "#{prefix}.memory.jsonl" })
           row["examples"] = count
           result["samples"] << row
@@ -98,6 +116,10 @@ module Testbench
           samples = File.readlines("#{prefix}.memory.jsonl").map { |l| JSON.parse(l) }
           row["memory"] = validate_memory(count, samples, evidence)
           row["worker_memory"] = validate_worker_memory(samples) if memory_state
+          if post_reset
+            reset_samples = File.readlines("#{prefix}.post-reset.jsonl").map { |l| JSON.parse(l) }
+            row["post_reset_memory"] = validate_post_reset_memory(samples, reset_samples)
+          end
           row["worker_pid"] = evidence.first.fetch("worker_pid")
           row["examples_per_second"] = count / row.fetch("wall_seconds")
           row["example_ids_sha256"] = Digest::SHA256.hexdigest(JSON.generate(examples.map { |e| e.fetch("id") }.sort))
@@ -122,7 +144,8 @@ end
 if $PROGRAM_NAME == __FILE__
   begin
     memory_state = !!ARGV.delete("--memory-state")
-    Testbench::BrowserScale.run(ARGV.empty? ? [100, 1000] : ARGV.map { |v| Integer(v) }, memory_state: memory_state)
+    post_reset = !!ARGV.delete("--post-reset-memory")
+    Testbench::BrowserScale.run(ARGV.empty? ? [100, 1000] : ARGV.map { |v| Integer(v) }, memory_state: memory_state, post_reset: post_reset)
   rescue Testbench::Benchmark::Error, ArgumentError, SystemCallError, JSON::ParserError => error
     warn error.message
     exit 1

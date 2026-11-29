@@ -11,3 +11,19 @@ The opt-in CLI flag is `bin/benchmark-browser-scale --memory-state 100 1000`. It
 Node rss, heapTotal, heapUsed, external and arrayBuffers are bytes. Handles, pending requests, active fetches and error listeners are counts. Document and confirmation flags are retained in raw samples. Linux proc memory is separately recorded in KiB. No extra IPC is issued in the ordinary endurance mode.
 
 This is a diagnostic screening experiment, not a randomized performance comparison: baseline precedes instrumentation, independent runner jobs can vary, and RSS/heap measurements before reset cannot establish retained objects after GC. No forced GC, snapshots, recycling or runtime changes. If a gate fails, preserve evidence. If both pins pass, inspect trends, decide whether a 10,000-case repeat or a separate post-reset/post-GC experiment is warranted. Do not claim a fix or definitive performance difference without further controlled evidence.
+
+
+## Verified Phase 16a results
+
+[CI run 46198646533](https://github.com/sergii/testbench/actions/runs/46198646533), head bff5402. All four workflows passed; 4,400 diagnostic-matrix examples passed with exact IDs, one PID per sample, and clean DB. At 1000 examples:
+
+| Pin | Baseline seconds | Instrumented seconds | First/last Node RSS KiB | Peak KiB | First/last heapUsed bytes |
+|---|---:|---:|---:|---:|---:|
+| 0eb37b1 | 296.354 | 289.491 | 165960 / 461520 | 550432 | 61388184 / 60055968 |
+| 11eca37 | 389.740 | 394.289 | 167316 / 510032 | 594328 | 61570712 / 93413672 |
+
+Both revisions show nine handles and zero pending requests, active fetches and error listeners at every sampled pre-reset point. The 1000-case result cannot rule out long-run growth. Timing differences between pins are confounded by separate runners, and diagnostic overhead estimates are single-run and ordered.
+
+## Phase 16b: Paired actual reset evidence
+
+Run `bin/benchmark-browser-scale --post-reset-memory 100 1000`. The same pre-reset probe arms a one-shot observer on the current driver. It records the existing Capybara reset call after super returns, without issuing an extra reset or creating a new worker. The gate requires exact ordinal, example ID, Node and Ruby PID pairing and zero tracked handles, pending requests, active fetches and error listeners, with no active document or armed confirmation. The raw post-reset JSONL is separate, so pre-reset samples survive a failing reset. Summary includes the same byte/count metrics as Phase 16a. The CI matrix adds this mode to each existing pin (2,200 additional scenarios). Natural GC only; this cannot establish which objects survive a full GC.

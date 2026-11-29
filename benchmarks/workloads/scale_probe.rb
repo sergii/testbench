@@ -7,6 +7,27 @@ module TestbenchScaleProbe
     File.read("/proc/#{pid}/status").scan(/^(VmRSS|VmHWM):\s+(\d+) kB$/).to_h.transform_values(&:to_i)
   end
 
+  module ResetObserver
+    def reset!
+      result = super
+      row = @testbench_post_reset_row
+      if row
+        @testbench_post_reset_row = nil
+        state = diagnostics
+        raise "Worker replaced during reset" unless state.fetch(:worker_reusable) &&
+          state.fetch(:worker_started) && state.fetch(:worker_pid) == row.fetch("node_pid")
+        row["worker_memory"] = worker.dom_command("memory_state")
+        File.open(ENV.fetch("TESTBENCH_SCALE_POST_RESET_REPORT"), "a") { |file| file.puts(JSON.generate(row)) }
+      end
+      result
+    end
+
+    def testbench_observe_reset(row)
+      raise "Previous sampled reset missing" if @testbench_post_reset_row
+      @testbench_post_reset_row = row
+    end
+  end
+
   def capture(example)
     @count = (@count || 0) + 1
     limit = Integer(ENV.fetch("TESTBENCH_EXAMPLES"))
@@ -22,6 +43,10 @@ module TestbenchScaleProbe
       row["worker_memory"] = driver.worker.dom_command("memory_state")
     end
     File.open(ENV.fetch("TESTBENCH_SCALE_REPORT"), "a") { |file| file.puts(JSON.generate(row)) }
+    if ENV["TESTBENCH_SCALE_POST_RESET_REPORT"]
+      driver.singleton_class.prepend(ResetObserver) unless driver.is_a?(ResetObserver)
+      driver.testbench_observe_reset(row.slice("ordinal", "id", "node_pid", "ruby_pid"))
+    end
   end
 end
 
