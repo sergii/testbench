@@ -1,4 +1,4 @@
-name: SpecDrive current-main diagnostic GC gates
+name: SpecDrive current-main matched GC endurance
 on:
   pull_request:
     paths:
@@ -12,7 +12,7 @@ concurrency:
 jobs:
   endurance:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
@@ -34,10 +34,16 @@ jobs:
         run: bin/benchmark-browser-scale --forced-gc-memory 100 1000
       - name: Validate matched prerequisite IDs and environment
         run: ruby bin/compare-gc-endurance 100 1000
+      - name: Natural GC 10000
+        run: bin/benchmark-browser-scale --post-reset-memory 10000
+      - name: Forced GC 10000
+        run: bin/benchmark-browser-scale --forced-gc-memory 10000
+      - name: Validate and compare long endurance arms
+        run: ruby bin/compare-gc-endurance 10000
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: current-main-matched-gc-100-1000
+          name: current-main-matched-gc-100-1000-10000
           path: benchmarks/results/
           if-no-files-found: error
       - if: always()
