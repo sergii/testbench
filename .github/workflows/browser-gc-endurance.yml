@@ -26,7 +26,7 @@ jobs:
       - run: bundle exec rspec spec/unit/browser_scale_spec.rb
       - name: Pin identical experimental worker for every arm
         run: |
-          ruby -e 'p="Gemfile.browser_scale"; s=File.read(p); old="0eb37b14a6951acdbd5fb6aaa86f3a33e89844a5"; abort "Unexpected pin" unless s.scan(old).size == 1; File.write(p,s.sub(old,"04b4db4d36d8e25d84255b37734fc714ba24af57"))'
+          ruby -e 'p="Gemfile.browser_scale"; s=File.read(p); old="0eb37b14a6951acdbd5fb6aaa86f3a33e89844a5"; abort "Unexpected pin" unless s.scan(old).size == 1; File.write(p,s.sub(old,"a1109e006f29a2dc57216111ec7950d3847df42c"))'
           cat Gemfile.browser_scale
       - name: Natural GC prerequisite
         run: bin/benchmark-browser-scale --post-reset-memory 100 1000
