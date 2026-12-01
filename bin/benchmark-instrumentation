@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+activate_ruby || die "Install the baseline Ruby first."
+guard_local_database
+[ "${TESTBENCH_DB_PORT:-55432}" = 55432 ] || die "Use the baseline test database."
+export RAILS_ENV=test
+group="${1:-core}"
+runs="${2:-3}"
+case "$runs" in 1|2|3|4|5) ;; *) die "Runs must be 1..5." ;; esac
+case "$group" in
+  core) modes=(baseline notifications trace trace-native trace-line trace-notifications) ;;
+  trace-opt) modes=(baseline trace trace-prefix trace-cache trace-compact trace-optimized trace-notifications trace-optimized-notifications) ;;
+  appmap) modes=(baseline appmap-idle appmap) ;;
+  otel) modes=(baseline otel-100 otel-10 otel-1) ;;
+  *) die "Usage: bash bin/benchmark-instrumentation [core|trace-opt|appmap|otel] [runs]" ;;
+esac
+unset APPMAP APPMAP_RECORD_REQUESTS APPMAP_RECORD_REMOTE
+export BUNDLE_GEMFILE="$PWD/Gemfile"
+bundle check
+if [[ "$group" == appmap || "$group" == otel ]]; then
+  candidate="$PWD/Gemfile.instrumentation-$group"
+  [ -f "$candidate.lock" ] || cp Gemfile.lock "$candidate.lock"
+  BUNDLE_GEMFILE="$candidate" BUNDLE_FROZEN=false bundle install
+  bundle exec ruby experiments/runtime_instrumentation/verify_lock.rb Gemfile.lock "$candidate.lock"
+fi
+root="$PWD/tmp/instrumentation/$(date -u +%Y%m%dT%H%M%S)-$group-$$"
+mkdir -p "$root"
+for ((run=1;run<=runs;run++)); do
+  for mode in "${modes[@]}"; do
+    bundlefile="$PWD/Gemfile"
+    if [ "$mode" != baseline ] && [[ "$group" == appmap || "$group" == otel ]]; then
+      bundlefile="$candidate"
+    fi
+    BUNDLE_GEMFILE="$bundlefile" INSTRUMENTATION_MODE="$mode" INSTRUMENTATION_OUTPUT="$root/$run-$mode" \
+      bundle exec ruby experiments/runtime_instrumentation/run.rb
+  done
+done
+if [ "$group" = trace-opt ]; then
+  bundle exec ruby -rjson -e '
+    root, runs = ARGV
+    (1..Integer(runs)).each do |run|
+      read = ->(mode) { JSON.parse(File.read(File.join(root, "#{run}-#{mode}", "report.json"))) }
+      reference = read.call("trace")
+      combined = read.call("trace-notifications")
+      %w[trace-prefix trace-cache trace-compact trace-optimized trace-optimized-notifications].each do |mode|
+        candidate = read.call(mode)
+        expected = mode.end_with?("-notifications") ? combined : reference
+        %w[result_sha256 events_per_operation recorded_operations].each do |key|
+          abort "#{mode} changed #{key}" unless candidate[key] == expected[key]
+        end
+        %w[observed event_types known_call_sequence].each do |key|
+          abort "#{mode} changed coverage #{key}" unless candidate.fetch("coverage")[key] == expected.fetch("coverage")[key]
+        end
+      end
+    end
+    puts "TracePoint optimization parity verified"
+  ' "$root" "$runs"
+fi
+git diff --exit-code -- Gemfile.lock
+printf 'Reports: %s\n' "$root"

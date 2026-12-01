@@ -1,0 +1,5 @@
+eval_gemfile File.expand_path("Gemfile", __dir__)
+gem "opentelemetry-sdk", require: false
+gem "opentelemetry-instrumentation-rack", require: false
+gem "opentelemetry-instrumentation-active_record", require: false
+gem "opentelemetry-instrumentation-pg", require: false
