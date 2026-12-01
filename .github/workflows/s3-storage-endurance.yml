@@ -1,0 +1,52 @@
+name: S3 storage endurance (experimental)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/s3-storage-endurance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  endurance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: false
+      - name: Resolve isolated bundle
+        run: |
+          cp Gemfile.lock Gemfile.s3.lock
+          BUNDLE_GEMFILE=Gemfile.s3 bundle install
+          git diff --exit-code -- Gemfile.lock
+      - name: Validate harness
+        run: |
+          python3 -m py_compile benchmarks/s3_storage/matrix.py
+          for f in benchmarks/s3_storage/*.rb; do ruby -c "$f"; done
+      - name: Build pinned MinIO
+        run: docker build -t testbench-minio:source-9e49d5e -f benchmarks/s3_storage/MinIO.Dockerfile .
+      - name: Endurance series
+        run: |
+          result=0
+          for mode in normal zero; do
+            args=()
+            if [ "$mode" = zero ]; then args+=(--idle-timeout-zero --order reverse); fi
+            for count in 1000 10000; do
+              python3 benchmarks/s3_storage/matrix.py --backends disk s3s-fs rustfs s3mock minio --minio-local-image testbench-minio:source-9e49d5e --count "$count" --repeats 1 --sizes 102400 --workers 16 "${args[@]}" || result=1
+            done
+            python3 benchmarks/s3_storage/matrix.py --backends disk s3s-fs rustfs s3mock minio --minio-local-image testbench-minio:source-9e49d5e --count 1000 --repeats 1 --sizes 1048576 --workers 1 "${args[@]}" || result=1
+          done
+          exit "$result"
+      - name: Publish endurance reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: s3-storage-endurance
+          path: |
+            benchmarks/results/s3-storage-*/
+            Gemfile.s3.lock
+          if-no-files-found: warn

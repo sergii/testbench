@@ -116,3 +116,47 @@ s3s-fs disk presigned 5-byte range on a persistent HTTP connection: 0.814, 41.11
 ### Run 3 changes (not measured yet)
 
 Use a uniform 4 GiB tmpfs limit across all S3 arms, preserving the 1 GiB failure above. Include source-built MinIO in 1/4/16/32 concurrency. Add paired ABBA s3s-fs normal SDK settings vs http_idle_timeout=0 (explicit diagnostic only; not a proven fix or a guarantee of fresh sockets). Compare full-cycle and per-operation latency, preserving strict contracts. Other outstanding work: browser/CORS, expired signature/checksum rejection, restart persistence, 1,000/10,000 cycle endurance, real RSpec suite, repeated cold starts and exact resource accounting.
+
+## Run 3 measured results (2026-12-01)
+
+Source: [CI run 46676870774](https://github.com/sergii/testbench/actions/runs/46676870774), [artifact 15505002930](https://github.com/sergii/testbench/actions/runs/46676870774/artifacts/15505002930), head `75452d9e7aaef0cef8e8e0cde8c054cb172907db`. Nine of eleven sequential arms passed; only both S3 Ninja arms failed. All 20 concurrency arms and four SDK diagnostic blocks passed. MinIO with 4 GiB tmpfs now passes all contracts and repeats. S3 Ninja repeats the CRC32 error and presigned GET 403. No checksum validation is disabled.
+
+| Arm | Status | Idle mean MiB | 100 KiB s | 1 MiB s | 10 MiB s |
+|---|---|---:|---:|---:|---:|
+| Disk | pass | N/A | 0.1771 | 0.3564 | 1.8097 |
+| s3s-fs disk | pass | 1.544 | 1.8119 | 2.2932 | 6.4540 |
+| s3s-fs tmpfs | pass | 1.768 | 1.8423 | 2.3436 | 6.4636 |
+| RustFS disk | pass | 86.573 | 0.9876 | 1.4081 | 4.0348 |
+| RustFS tmpfs | pass | 82.993 | 0.8500 | 1.1541 | 3.7865 |
+| S3Mock disk | pass | 264.867 | 1.0213 | 1.0529 | 4.3059 |
+| S3Mock tmpfs | pass | 270.833 | 1.0186 | 1.2188 | 4.3957 |
+| MinIO disk | pass | 61.473 | 0.5966 | 0.8830 | 3.2849 |
+| MinIO tmpfs | pass | 69.433 | 0.6192 | 0.8095 | 2.9498 |
+| S3 Ninja disk | fail | 126.667 | N/A | N/A | N/A |
+| S3 Ninja tmpfs | fail | 103.533 | N/A | N/A | N/A |
+
+Median seconds per block of 30 cycles; three repeats. s3s-fs idle memory is 39.8x smaller than MinIO disk. No meaningful speed gain for s3s-fs tmpfs. MinIO 4 GiB tmpfs is now functional but is not a production durability recommendation.
+
+### Concurrency (median cycles/s, 64 cycles per repeat, three repeats, default SDK)
+
+| Workers | Disk 100 KiB | s3s-fs 100 KiB | RustFS 100 KiB | S3Mock 100 KiB | MinIO 100 KiB | Disk 1 MiB | s3s-fs 1 MiB | RustFS 1 MiB | S3Mock 1 MiB | MinIO 1 MiB |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 167.34 | 16.39 | 28.88 | 31.00 | 52.53 | 93.61 | 12.81 | 21.14 | 28.56 | 35.78 |
+| 4 | 174.55 | 57.47 | 54.40 | 45.80 | 68.13 | 88.67 | 37.36 | 40.42 | 47.00 | 52.20 |
+| 16 | 175.15 | 64.90 | 53.54 | 47.87 | 66.08 | 82.93 | 39.82 | 40.09 | 43.47 | 47.92 |
+| 32 | 155.07 | 62.60 | 52.01 | 46.45 | 57.54 | 82.01 | 42.65 | 41.71 | 43.57 | 45.79 |
+
+### SDK connection diagnostic (ABBA, 64 cycles per repeat, three repeats)
+
+| Mode | 100 KiB block seconds | 100 KiB cycles/s | 100 KiB range mean ms | 1 MiB block seconds | 1 MiB cycles/s | 1 MiB range mean ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Normal A1 | 3.9155 | 16.35 | 42.762 | 4.8316 | 13.25 | 42.702 |
+| Zero B1/B2 (unordered) | 1.3022 | 49.15 | 2.308 | 2.3648 | 27.06 | 2.437 |
+| Zero B2/B1 (unordered) | 1.2915 | 49.56 | 2.345 | 2.3645 | 27.07 | 2.443 |
+| Normal A2 | 3.9438 | 16.23 | 42.792 | 4.9976 | 12.81 | 43.024 |
+
+A/B block order is defined in the workflow; artifact directory IDs are random, so the individual A1/A2 labels above identify the two A blocks without asserting their temporal order. Values are medians across three repeats; range values are medians of repeat means. Mean of the two block medians: 100 KiB range 42.777 -> 2.3265 ms (18.39x), cycle throughput 16.29 -> 49.355 (3.03x); 1 MiB throughput 13.03 -> 27.065 (2.08x). All twelve contracts passed in each diagnostic block. This confirms a client-side mitigation, not the precise server/TCP root cause. The raw persistent Net::HTTP probe does not use this SDK setting; it is a different experiment. Do not deploy this setting globally: fresh connections can cost more with remote TLS endpoints. Comparison against MinIO under identical zero-idle conditions remains unmeasured. The default-SDK sequential 10% regression target is still not met.
+
+## Run 4 plan (not measured yet)
+
+A dedicated PR workflow runs 1,000 and 10,000 fixed-total synthetic 100 KiB PDF cycles with 16 workers, one repeat each, on disk, s3s-fs, RustFS, S3Mock and source-built MinIO. The normal and zero-idle SDK modes use separate fresh matrix invocations; both modes apply to every S3 arm to avoid unfair comparison. Run all arms on one runner, maintain strict integrity checks, preserve raw per-operation samples. Also run 1,000 1 MiB cycles with one worker for both modes; this is a separate size/concurrency workload. Default SDK behavior remains unchanged. Planned total if all arms complete: (1,000 + 10,000 + 1,000) x 5 x 2 = 120,000 PDF cycles / 600,000 timed operations, excluding warmups/contracts. Large samples are bounded by the existing 1,200-second per-arm timeout. This is endurance evidence, not leak-proofing or a full RSpec suite. No S3 Ninja in the endurance series because it fails strict contracts reproducibly; its failure remains documented. Other open work: browser/CORS, checksum rejection/expiry, restart persistence and full RSpec A/B.
