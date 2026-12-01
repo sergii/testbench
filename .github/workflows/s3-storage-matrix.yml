@@ -1,0 +1,42 @@
+name: S3 storage matrix (experimental)
+on:
+  pull_request:
+    paths:
+      - 'Gemfile.s3'
+      - 'benchmarks/s3_storage/**'
+      - '.github/workflows/s3-storage-matrix.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: false
+      - name: Resolve isolated benchmark bundle
+        run: |
+          cp Gemfile.lock Gemfile.s3.lock
+          BUNDLE_GEMFILE=Gemfile.s3 bundle install
+          git diff --exit-code -- Gemfile.lock
+      - name: Validate harness
+        run: |
+          python3 -m py_compile benchmarks/s3_storage/matrix.py
+          for f in benchmarks/s3_storage/*.rb; do ruby -c "$f"; done
+      - name: Run sequential storage matrix
+        run: python3 benchmarks/s3_storage/matrix.py --count 30 --repeats 3 --s3s-tmpfs
+      - name: Publish measured results and resolved dependencies
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: s3-storage-matrix
+          path: |
+            benchmarks/results/s3-storage-*/
+            Gemfile.s3.lock
+          if-no-files-found: warn
