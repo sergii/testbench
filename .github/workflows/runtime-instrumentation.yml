@@ -1,0 +1,56 @@
+name: Runtime Instrumentation Lab
+on:
+  pull_request:
+    paths:
+      - 'experiments/runtime_instrumentation/**'
+      - 'bin/benchmark-instrumentation'
+      - 'Gemfile.instrumentation-*'
+      - 'appmap.yml'
+      - '.github/workflows/runtime-instrumentation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [core, appmap, otel]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RAILS_ENV: test
+      INSTRUMENTATION_ITERATIONS: '100'
+      INSTRUMENTATION_WARMUP: '10'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - run: bin/setup
+      - name: Check lab syntax
+        run: |
+          bash -n bin/benchmark-instrumentation
+          ruby -c experiments/runtime_instrumentation/run.rb
+          ruby -c experiments/runtime_instrumentation/workload.rb
+          ruby -c experiments/runtime_instrumentation/verify_lock.rb
+      - name: Run instrumentation comparison
+        run: bash bin/benchmark-instrumentation "${{ matrix.group }}" 3
+      - name: Verify normal dependency lock
+        if: always()
+        run: git diff --exit-code -- Gemfile.lock
+      - name: Upload summaries only
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: instrumentation-${{ matrix.group }}
+          path: |
+            tmp/instrumentation/**/report.json
+            Gemfile.instrumentation-*.lock
+          if-no-files-found: ignore
+      - name: Stop database
+        if: always()
+        run: docker compose down -v
