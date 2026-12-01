@@ -47,10 +47,13 @@ if MODE.start_with?("otel")
   OpenTelemetry::SDK.configure do |config|
     config.service_name = "testbench-instrumentation"
     config.add_span_processor(OpenTelemetry::SDK::Trace::Export::SimpleSpanProcessor.new(EXPORTER))
-    config.use("OpenTelemetry::Instrumentation::Rack")
+    config.use("OpenTelemetry::Instrumentation::Rack", use_rack_events: false)
     config.use("OpenTelemetry::Instrumentation::ActiveRecord")
     config.use("OpenTelemetry::Instrumentation::PG")
   end
+  # Rack instrumentation exposes middleware arguments but does not install itself into Rails.
+  # This explicit lab-only insertion keeps the default app unchanged.
+  Rails.application.config.middleware.insert_before(0, *OpenTelemetry::Instrumentation::Rack::Instrumentation.instance.middleware_args)
   TRACER = OpenTelemetry.tracer_provider.tracer("testbench-instrumentation")
 end
 Rails.application.initialize!
@@ -110,13 +113,16 @@ def coverage_for(events)
   expected = %w[execute calculate double sql http]
   matched = {}
   span_names = []
+  event_types = Hash.new(0)
   events.each do |event|
     row = event.transform_keys(&:to_s)
     kind = row["kind"].to_s
+    event_type = row["event"].to_s
+    event_types[kind.empty? ? event_type : kind] += 1
     owner = (row["owner"] || row["defined_class"]).to_s
     method_name = (row["method"] || row["method_id"]).to_s
     if owner == "RuntimeInstrumentation::Workload" &&
-       (kind == "call" || row["event"] == "call") &&
+       (kind == "call" || event_type == "call") &&
        expected.first(3).include?(method_name)
       matched[method_name] = true
     end
@@ -129,13 +135,25 @@ def coverage_for(events)
       span_names << (name == "synthetic.crm.operation" ? "synthetic.crm.operation" : "library_span")
       matched["sql"] = true if row["db_span"]
       matched["http"] = true if row["http_span"]
-    elsif row["event"] == "call"
+    elsif event_type == "call"
       matched["sql"] = true if row["sql_query"].is_a?(Hash)
       matched["http"] = true if row["http_server_request"].is_a?(Hash)
     end
   end
   {expected: expected, observed: expected.select { |key| matched[key] },
-   missing: expected.reject { |key| matched[key] }, span_categories: span_names.tally}
+   missing: expected.reject { |key| matched[key] }, span_categories: span_names.tally,
+   event_types: event_types}
+end
+
+# Regression guard for AppMap's in-memory Symbol-valued event type.
+# The wire format converts it to a String; both representations must work.
+[ :call, "call" ].each do |event_type|
+  fixture = [
+    {event: event_type, defined_class: "RuntimeInstrumentation::Workload", method_id: "execute"},
+    {event: event_type, sql_query: {}},
+    {event: event_type, http_server_request: {}}
+  ]
+  abort "AppMap coverage normalization regression" unless coverage_for(fixture)[:observed] == %w[execute sql http]
 end
 
 def percentile(sorted, fraction)
@@ -170,6 +188,7 @@ N.times do |i|
 end
 cpu_after = Process.times
 gc_after = GC.stat
+rss_kib = File.read("/proc/self/status")[/^VmHWM:\s+(\d+) kB/, 1]&.to_i if File.exist?("/proc/self/status")
 # Repeat outside the measured region: sampling lanes may legitimately return no spans.
 coverage_samples = MODE.start_with?("otel-") && MODE != "otel-100" ? 100 : 1
 coverage_events = []
@@ -185,8 +204,10 @@ end
 if %w[notifications trace-notifications].include?(MODE)
   abort "Notifications missed SQL or controller event" unless (%w[sql http] - coverage[:observed]).empty?
 end
+if MODE == "otel-100"
+  abort "OTel missed SQL or HTTP span" unless (%w[sql http] - coverage[:observed]).empty?
+end
 sorted = samples.sort
-rss_kib = File.read("/proc/self/status")[/^VmHWM:\s+(\d+) kB/, 1]&.to_i if File.exist?("/proc/self/status")
 report = {
   mode: MODE, ruby: RUBY_DESCRIPTION, rails: Rails.version, yjit: defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled?,
   revision: ENV["GITHUB_SHA"] || `git rev-parse HEAD`.strip,
