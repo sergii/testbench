@@ -1,0 +1,4 @@
+name: TestBench Runtime Instrumentation
+packages:
+  - path: app
+  - path: experiments/runtime_instrumentation
