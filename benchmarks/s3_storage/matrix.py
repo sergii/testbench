@@ -68,9 +68,12 @@ def main():
     parser.add_argument("--sizes", default="102400,1048576,10485760")
     parser.add_argument("--order", choices=["forward", "reverse"], default="forward")
     parser.add_argument("--s3s-tmpfs", action="store_true")
+    parser.add_argument("--tmpfs-all", action="store_true")
+    parser.add_argument("--workers", type=int, choices=[1, 4, 16, 32], default=1)
+    parser.add_argument("--minio-local-image", choices=["testbench-minio:source-9e49d5e"])
     args = parser.parse_args()
     sizes = [int(s) for s in args.sizes.split(",")]
-    if not 1 <= args.count <= 10000 or not 1 <= args.repeats <= 30 or not all(1024 <= s <= 50*1024*1024 for s in sizes):
+    if not args.workers <= args.count <= 10000 or not 1 <= args.repeats <= 30 or not all(1024 <= s <= 50*1024*1024 for s in sizes):
         parser.error("Invalid workload bounds")
     if os.environ.get("DOCKER_HOST") or os.environ.get("DATABASE_URL"):
         parser.error("Unset DOCKER_HOST and DATABASE_URL")
@@ -85,6 +88,7 @@ def main():
                TESTBENCH_DB_PASSWORD="testbench", TESTBENCH_S3_COUNT=str(args.count),
                TESTBENCH_S3_REPEATS=str(args.repeats), TESTBENCH_S3_SIZES=args.sizes,
                BUNDLE_GEMFILE=str(ROOT / "Gemfile.s3"), AWS_EC2_METADATA_DISABLED="true",
+               RAILS_MAX_THREADS=str(args.workers + 2), TESTBENCH_S3_WORKERS=str(args.workers),
                TESTBENCH_S3_ACCESS_KEY="testbench", TESTBENCH_S3_SECRET_KEY="testbench-secret")
     for key in ("TESTBENCH_PARALLEL_DB", "AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3"):
         env.pop(key, None)
@@ -109,7 +113,9 @@ def main():
         (out / "db-prepare.log").write_text(run("bundle", "exec", "rails", "db:prepare", env=env))
         (out / "postgres.json").write_text(docker("inspect", pg))
         arms = [(backend, "disk") for backend in args.backends]
-        if args.s3s_tmpfs and "s3s-fs" in args.backends:
+        if args.tmpfs_all:
+            arms.extend((backend, "tmpfs") for backend in args.backends if backend != "disk")
+        elif args.s3s_tmpfs and "s3s-fs" in args.backends:
             arms.append(("s3s-fs", "tmpfs"))
         if args.order == "reverse":
             arms.reverse()
@@ -118,7 +124,7 @@ def main():
             arm = out / label
             arm.mkdir()
             name = f"testbench-s3-{token}-{index}"
-            item = {"backend": backend, "mode": mode, "status": "error"}
+            item = {"backend": backend, "mode": mode, "workers": args.workers, "status": "error"}
             arm_env = dict(env, TESTBENCH_S3_BACKEND=backend, TESTBENCH_S3_REPORT=str(arm / "workload.json"))
             stop, rows, thread = threading.Event(), [], None
             started_container = False
@@ -126,10 +132,17 @@ def main():
                 spec = BACKENDS[backend]
                 if spec:
                     image, internal, mount, extra, command = spec
+                    if backend == "minio" and args.minio_local_image:
+                        image = args.minio_local_image
+                        item["source_build"] = True
                     item["image"] = image
                     before = time.monotonic()
                     try:
-                        (arm / "pull.log").write_text(docker("pull", image))
+                        if item.get("source_build"):
+                            (arm / "pull.log").write_text("Local source build; no image pull.\n")
+                            docker("image", "inspect", image)
+                        else:
+                            (arm / "pull.log").write_text(docker("pull", image))
                     except subprocess.CalledProcessError as e:
                         (arm / "pull.log").write_text(e.stdout or "")
                         item["status"] = "image_unavailable"
@@ -142,6 +155,11 @@ def main():
                     docker("run", "-d", "--name", name, "-p", f"127.0.0.1::{internal}",
                            *storage, *extra, image, *command)
                     started_container = True
+                    inspected = json.loads(docker("inspect", name))[0]
+                    item["mounts"] = inspected.get("Mounts", [])
+                    item["tmpfs_config"] = inspected["HostConfig"].get("Tmpfs") or {}
+                    if mode == "tmpfs" and mount not in item["tmpfs_config"]:
+                        raise RuntimeError("Requested tmpfs mount not found")
                     arm_env["TESTBENCH_S3_ENDPOINT"] = "http://127.0.0.1:" + port(name, internal)
                     if backend == "s3-ninja":
                         arm_env.update(TESTBENCH_S3_ACCESS_KEY="AKIAIOSFODNN7EXAMPLE",
@@ -183,7 +201,7 @@ def main():
                 save(out / "matrix.json", results)
                 print(label, item["status"], flush=True)
         # Keep raw data and export per-repeat measured summaries, never invent missing values.
-        columns = ["backend", "mode", "status", "actual_bytes", "repeat", "count", "wall_seconds", "cycles_per_second",
+        columns = ["backend", "mode", "workers", "status", "actual_bytes", "repeat", "count", "wall_seconds", "cycles_per_second",
                    "upload_mib_s", "download_mib_s", "speedup_vs_disk", "wall_reduction_pct", "upload_p50_ms", "upload_p95_ms",
                    "download_p95_ms", "head_p95_ms", "range_p95_ms", "purge_p95_ms"]
         baseline = {}
@@ -197,11 +215,11 @@ def main():
             for item in results:
                 path = out / f'{item["backend"]}-{item["mode"]}' / "workload.json"
                 if not path.exists():
-                    writer.writerow({k: item[k] for k in ("backend", "mode", "status")})
+                    writer.writerow({k: item[k] for k in ("backend", "mode", "workers", "status")})
                     continue
                 for row in json.loads(path.read_text())["workloads"]:
                     result = {k: row.get(k) for k in columns if k in row}
-                    result.update(backend=item["backend"], mode=item["mode"])
+                    result.update(backend=item["backend"], mode=item["mode"], workers=args.workers)
                     if row["status"] == "passed":
                         b = baseline.get((row["actual_bytes"], row["repeat"]))
                         if b:

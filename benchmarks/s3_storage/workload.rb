@@ -88,7 +88,8 @@ if backend != "disk"
     url = service.url(key, expires_in: 60, disposition: :attachment,
       filename: ActiveStorage::Filename.new("sample.pdf"), content_type: "application/pdf")
     response = Net::HTTP.get_response(URI(url))
-    assert(response.code == "200" && response.body.b == payload, "GET status or bytes differ")
+    assert(response.code == "200" && response.body.b == payload,
+      "GET status=#{response.code}, bytes=#{response.body.to_s.bytesize}, expected=#{payload.bytesize}, body_sha256=#{Digest::SHA256.hexdigest(response.body.to_s)}")
     assert(response["content-disposition"].to_s.include?("attachment"), "Disposition missing")
   end
   contract(output, "presigned_put") do
@@ -125,6 +126,40 @@ if backend != "disk"
     assert(!service.exist?("#{prefix}0") && !service.exist?("#{prefix}1"), "Prefix cleanup failed")
   end
 end
+# Exploratory protocol probes never replace the strict SDK contracts above.
+if backend != "disk"
+  output[:diagnostics] = {}
+  begin
+    url = service.url(key, expires_in: 60, disposition: :attachment,
+      filename: ActiveStorage::Filename.new("sample.pdf"), content_type: "application/pdf")
+    uri = URI(url)
+    results = {}
+    [true, false].each do |persistent|
+      durations = []
+      statuses = []
+      fetch = lambda do |http|
+        request = Net::HTTP::Get.new(uri)
+        request["Range"] = "bytes=0-4"
+        request["Connection"] = "close" unless persistent
+        start = clock
+        response = http.request(request)
+        durations << (clock - start) * 1000
+        statuses << { status: response.code, bytes: response.body.to_s.bytesize,
+          valid_range: response.code == "206" && response.body == "%PDF-",
+          content_range: response["content-range"], checksum_crc32: response["x-amz-checksum-crc32"] }
+      end
+      if persistent
+        Net::HTTP.start(uri.host, uri.port, open_timeout: 3, read_timeout: 10) { |http| 5.times { fetch.call(http) } }
+      else
+        5.times { Net::HTTP.start(uri.host, uri.port, open_timeout: 3, read_timeout: 10) { |http| fetch.call(http) } }
+      end
+      results[persistent ? "persistent" : "fresh"] = { samples_ms: durations, responses: statuses }
+    end
+    output[:diagnostics][:range_http] = results
+  rescue StandardError => e
+    output[:diagnostics][:range_http] = { error: "#{e.class}: #{e.message}" }
+  end
+end
 contract(output, "delete") { service.delete(key); assert(!service.exist?(key), "Object remains") }
 contract(output, "missing_download") do
   begin
@@ -138,6 +173,8 @@ end
 sizes = ENV.fetch("TESTBENCH_S3_SIZES", "102400,1048576,10485760").split(",").map { |s| Integer(s) }
 counts = Integer(ENV.fetch("TESTBENCH_S3_COUNT", "30"))
 repeats = Integer(ENV.fetch("TESTBENCH_S3_REPEATS", "3"))
+workers = Integer(ENV.fetch("TESTBENCH_S3_WORKERS", "1"))
+output[:workers] = workers
 def cycle(payload, samples)
   blob = nil
   timed(samples, "upload_blob") do
@@ -156,11 +193,34 @@ sizes.each do |size|
   data = pdf(size)
   repeats.times do |rep|
     samples = Hash.new { |h, k| h[k] = [] }
-    row = { requested_bytes: size, actual_bytes: data.bytesize, repeat: rep + 1, count: counts }
+    row = { requested_bytes: size, actual_bytes: data.bytesize, repeat: rep + 1, count: counts, workers: workers }
     begin
       cycle(data, Hash.new { |h,k| h[k] = [] }) # Untimed warmup.
       started = clock
-      counts.times { cycle(data, samples) }
+      if workers == 1
+        counts.times { cycle(data, samples) }
+      else
+        threads = workers.times.map do |index|
+          Thread.new do
+            local = Hash.new { |h, k| h[k] = [] }
+            error = nil
+            begin
+              Rails.application.executor.wrap do
+                ActiveRecord::Base.connection_pool.with_connection do
+                  (counts / workers + (index < counts % workers ? 1 : 0)).times { cycle(data, local) }
+                end
+              end
+            rescue StandardError => e
+              error = "#{e.class}: #{e.message}"
+            end
+            [local, error]
+          end
+        end
+        results = threads.map(&:value)
+        results.each { |local, _| local.each { |op, values| samples[op].concat(values) } }
+        errors = results.filter_map(&:last)
+        raise errors.join("; ") unless errors.empty?
+      end
       row[:wall_seconds] = clock - started
       row[:cycles_per_second] = counts / row[:wall_seconds]
       row[:status] = "passed"

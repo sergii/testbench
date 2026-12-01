@@ -53,3 +53,27 @@ Concurrent clients 1/4/16/32 (separate DB connections and identical operation mi
 - https://github.com/apache/sedona/issues/3355
 
 Initial status: unmeasured until a real CI run produces artifacts. Version tags selected for reproducibility, actual image availability and configuration must be validated by execution.
+
+## Run 1: measured results (2026-12-01)
+
+Source: [CI run 46668541457](https://github.com/sergii/testbench/actions/runs/46668541457), [raw artifact 15499976222](https://github.com/sergii/testbench/actions/runs/46668541457/artifacts/15499976222), head `cac7b6179bce2635789899722ac5c68cb664ee01`, AWS SDK S3 1.246.0. Five of seven arms passed, 1,350 measured cycles and 6,750 operations completed; S3 Ninja failed its warmups; MinIO image pull unauthorized. Overall CI failed as designed. Baseline Benchmark and seven assurance workflows passed; Operational Assurance skipped.
+
+| Arm | Contracts | Idle mean MiB | Load sampled peak MiB | SDK ready s | Local image bytes | 100 KiB cycle block s | 1 MiB s | 10 MiB s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Disk | 6/6 | N/A | N/A | N/A | N/A | 0.138 | 0.274 | 1.335 |
+| s3s-fs disk | 12/12 | 1.709 | 11.27 | 0.829 | 335864472 | 1.611 | 1.898 | 4.160 |
+| s3s-fs tmpfs | 12/12 | 1.567 | 15.67 | 0.584 | 335864472 | 1.618 | 1.880 | 4.178 |
+| RustFS | 12/12 | 88.763 | 165.8 | 0.675 | 299935959 | 0.610 | 0.856 | 3.170 |
+| S3Mock | 12/12 | 304.8 | 321.8 | 3.905 | 134064321 | 0.618 | 0.779 | 3.006 |
+| S3 Ninja | 10/12 | 103.6 | 104.4 (failed load) | 2.463 | 479694402 | N/A | N/A | N/A |
+| MinIO (Quay) | N/A | N/A | N/A | N/A | N/A | N/A | N/A | N/A |
+
+Block times are medians of three repeats, 30 full cycles each. s3s-fs uses 51.9x less idle memory than RustFS and 178.3x less than S3Mock (Docker stats, not RSS). tmpfs does not materially improve cycle time. s3s-fs is slower for the full cycle: range latency is ~42.1-42.5 ms versus RustFS ~1.4-2.7 ms and S3Mock ~2.2-2.6 ms (median of repeat means). This dominates the small-PDF difference. Upload itself is faster for s3s-fs: 100 KiB 4.174 ms versus RustFS 5.423 and S3Mock 5.790; 10 MiB 55.832 versus 70.281 and 72.130 ms. TCP delayed ACK is a hypothesis, not verified. S3 Ninja: range CRC32 mismatch and presigned GET status/bytes mismatch; do not disable integrity checks to obtain a green result. MinIO: unauthorized pulling historical Quay image, no comparison possible.
+
+## Run 2 changes (unmeasured)
+
+- All S3 arms gain optional tmpfs mounts; actual Docker mount configuration is recorded. Mount failure remains visible. Disk baseline remains host filesystem.
+- Concurrent workload: 1/4/16/32 workers, fixed total 64 cycles per size/repeat, separate Rails executor/DB connection per thread, DB pool workers+2; same runner, sequential arms, 3 repeats, 100 KiB and 1 MiB. One untimed warmup per repeat. Wall time includes thread scheduling; operation samples can overlap. Only passing arms are used for comparisons. Failed strict contracts remain failed.
+- Range diagnostic compares persistent vs fresh HTTP connections using presigned GET; captures status, Content-Range, CRC32 and 5-byte equality. Not a substitute for the original SDK contract. Presigned GET failures now report HTTP code, length and digest.
+- MinIO source build uses final upstream security release commit 9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a (2025-10-15), Go 1.24.8. This is a different reference version and custom image; its image size is not historical official image size. If build fails, try the original official tag, report unavailable. No unofficial mirrors. Source and AGPL license: https://github.com/minio/minio/tree/9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a
+- Remaining: browser/CORS, checksum rejection/expiration, restart durability, RSpec suite A/B, larger workload scale, repeated independent start measurements and exact resource accounting. Concurrency/extra tmpfs/source build results are not yet validated.
