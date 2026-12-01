@@ -90,7 +90,9 @@ def capture
     TRACER.in_span("synthetic.crm.operation") { result = WORKLOAD.execute }
     events = EXPORTER.finished_spans.map do |span|
       {kind: "span", name: span.name, trace_id: span.hex_trace_id, span_id: span.hex_span_id,
-       parent_span_id: span.parent_span_id.unpack1("H*"), start: span.start_timestamp, end: span.end_timestamp}
+       parent_span_id: span.parent_span_id.unpack1("H*"), start: span.start_timestamp, end: span.end_timestamp,
+       db_span: (span.attributes || {}).keys.any? { |key| key.start_with?("db.") },
+       http_span: (span.attributes || {}).keys.any? { |key| key.start_with?("http.") }}
     end
   elsif tracer
     tracer.enable(target_thread: Thread.current) { result = WORKLOAD.execute }
@@ -100,6 +102,40 @@ def capture
   [result, events, appmap]
 ensure
   ActiveSupport::Notifications.unsubscribe(subscription) if subscription
+end
+
+# Coverage is a diagnostic pass, separate from the timed samples.
+# Only known synthetic identifiers are exported, never payloads or values.
+def coverage_for(events)
+  expected = %w[execute calculate double sql http]
+  matched = {}
+  span_names = []
+  events.each do |event|
+    row = event.transform_keys(&:to_s)
+    kind = row["kind"].to_s
+    owner = (row["owner"] || row["defined_class"]).to_s
+    method_name = (row["method"] || row["method_id"]).to_s
+    if owner == "RuntimeInstrumentation::Workload" &&
+       (kind == "call" || row["event"] == "call") &&
+       expected.first(3).include?(method_name)
+      matched[method_name] = true
+    end
+    if kind == "notification"
+      matched["sql"] = true if row["name"] == "sql.active_record"
+      matched["http"] = true if row["name"] == "process_action.action_controller"
+    elsif kind == "span"
+      name = row["name"].to_s
+      # Keep only the synthetic root name; classify library span names rather than exporting SQL.
+      span_names << (name == "synthetic.crm.operation" ? "synthetic.crm.operation" : "library_span")
+      matched["sql"] = true if row["db_span"]
+      matched["http"] = true if row["http_span"]
+    elsif row["event"] == "call"
+      matched["sql"] = true if row["sql_query"].is_a?(Hash)
+      matched["http"] = true if row["http_server_request"].is_a?(Hash)
+    end
+  end
+  {expected: expected, observed: expected.select { |key| matched[key] },
+   missing: expected.reject { |key| matched[key] }, span_categories: span_names.tally}
 end
 
 def percentile(sorted, fraction)
@@ -134,6 +170,21 @@ N.times do |i|
 end
 cpu_after = Process.times
 gc_after = GC.stat
+# Repeat outside the measured region: sampling lanes may legitimately return no spans.
+coverage_samples = MODE.start_with?("otel-") && MODE != "otel-100" ? 100 : 1
+coverage_events = []
+coverage_samples.times do
+  diagnostic_result, diagnostic_events, = capture
+  abort "Diagnostic correctness mismatch" unless diagnostic_result == expected
+  coverage_events.concat(diagnostic_events)
+end
+coverage = coverage_for(coverage_events).merge(operations: coverage_samples)
+if MODE.start_with?("trace")
+  abort "TracePoint missed expected Ruby calls" unless (%w[execute calculate double] - coverage[:observed]).empty?
+end
+if %w[notifications trace-notifications].include?(MODE)
+  abort "Notifications missed SQL or controller event" unless (%w[sql http] - coverage[:observed]).empty?
+end
 sorted = samples.sort
 rss_kib = File.read("/proc/self/status")[/^VmHWM:\s+(\d+) kB/, 1]&.to_i if File.exist?("/proc/self/status")
 report = {
@@ -149,7 +200,7 @@ report = {
   peak_rss_kib_linux: rss_kib,
   events_per_operation: counts.sum.to_f / N, recorded_operations: counts.count(&:positive?),
   serialized_bytes_per_operation: bytes.sum.to_f / N, result_sha256: Digest::SHA256.hexdigest(JSON.generate(expected)),
-  sample_file: sample_file, gems: Gem.loaded_specs.transform_values { |spec| spec.version.to_s }
+  coverage: coverage, sample_file: sample_file, gems: Gem.loaded_specs.transform_values { |spec| spec.version.to_s }
 }
 abort "Expected telemetry is missing" if %w[notifications trace trace-native trace-line trace-notifications appmap otel-100].include?(MODE) && counts.sum.zero?
 File.write(File.join(OUT, "report.json"), JSON.pretty_generate(report))
