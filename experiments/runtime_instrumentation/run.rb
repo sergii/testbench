@@ -1,0 +1,156 @@
+# frozen_string_literal: true
+
+require "json"
+require "fileutils"
+require "digest"
+require "rbconfig"
+
+MODE = ENV.fetch("INSTRUMENTATION_MODE", "baseline")
+MODES = %w[baseline notifications trace trace-native trace-line trace-notifications appmap-idle appmap otel-100 otel-10 otel-1]
+abort "Unknown instrumentation mode" unless MODES.include?(MODE)
+abort "Local test database only" unless ENV["RAILS_ENV"] == "test" &&
+  ENV["DATABASE_URL"].to_s.empty? &&
+  ENV.fetch("TESTBENCH_DB_HOST", "127.0.0.1") == "127.0.0.1" &&
+  ENV.fetch("TESTBENCH_DB_PORT", "55432") == "55432" &&
+  ENV.fetch("TESTBENCH_DB_USER", "testbench") == "testbench" &&
+  ENV["TESTBENCH_PARALLEL_DB"].to_s.empty?
+
+N = Integer(ENV.fetch("INSTRUMENTATION_ITERATIONS", "100"))
+WARMUP = Integer(ENV.fetch("INSTRUMENTATION_WARMUP", "10"))
+abort "Invalid iterations or warmup" unless (1..1000).cover?(N) && (0..100).cover?(WARMUP)
+ROOT = File.expand_path("../..", __dir__)
+OUT = File.expand_path(ENV.fetch("INSTRUMENTATION_OUTPUT"))
+abort "Use a fresh output directory under tmp/instrumentation" unless OUT.start_with?(File.join(ROOT, "tmp/instrumentation/")) && !File.exist?(OUT)
+FileUtils.mkdir_p(OUT)
+CLOCK = Process::CLOCK_MONOTONIC
+def now = Process.clock_gettime(CLOCK)
+boot_started = now
+
+if MODE.start_with?("appmap")
+  ENV["APPMAP"] = "true"
+  ENV["APPMAP_RECORD_REQUESTS"] = "false"
+  ENV["APPMAP_RECORD_REMOTE"] = "false"
+  ENV["APPMAP_RECORD_RSPEC"] = "false"
+  require "appmap"
+end
+
+require_relative "../../config/application"
+if MODE.start_with?("otel")
+  ENV["OTEL_TRACES_EXPORTER"] = "none"
+  ENV["OTEL_TRACES_SAMPLER"] = "parentbased_traceidratio"
+  ENV["OTEL_TRACES_SAMPLER_ARG"] = (MODE.split("-").last.to_f / 100).to_s
+  require "opentelemetry/sdk"
+  require "opentelemetry/instrumentation/rack"
+  require "opentelemetry/instrumentation/active_record"
+  require "opentelemetry/instrumentation/pg"
+  EXPORTER = OpenTelemetry::SDK::Trace::Export::InMemorySpanExporter.new
+  OpenTelemetry::SDK.configure do |config|
+    config.service_name = "testbench-instrumentation"
+    config.add_span_processor(OpenTelemetry::SDK::Trace::Export::SimpleSpanProcessor.new(EXPORTER))
+    config.use("OpenTelemetry::Instrumentation::Rack")
+    config.use("OpenTelemetry::Instrumentation::ActiveRecord")
+    config.use("OpenTelemetry::Instrumentation::PG")
+  end
+  TRACER = OpenTelemetry.tracer_provider.tracer("testbench-instrumentation")
+end
+Rails.application.initialize!
+abort "Unexpected database" unless ActiveRecord::Base.connection_db_config.database == "testbench_test"
+require "rack/mock"
+require_relative "workload"
+WORKLOAD = RuntimeInstrumentation::Workload.new
+BOOT_MS = (now - boot_started) * 1000
+
+def capture
+  result = nil
+  events = []
+  appmap = nil
+  subscription = nil
+  tracer = nil
+  if MODE == "notifications" || MODE == "trace-notifications"
+    subscription = ActiveSupport::Notifications.monotonic_subscribe(/\A(?:sql\.active_record|process_action\.action_controller|render_.*\.action_view)\z/) do |name, start, finish, _id, _payload|
+      events << {kind: "notification", name: name, elapsed_ms: (finish - start) * 1000}
+    end
+  end
+  if MODE.start_with?("trace")
+    kinds = [:call, :return, :raise]
+    kinds += [:c_call, :c_return] if MODE == "trace-native"
+    kinds += [:line] if MODE == "trace-line"
+    tracer = TracePoint.new(*kinds) do |tp|
+      path = tp.path
+      next unless path && (path.start_with?(ROOT + "/app/") || path.start_with?(__dir__ + "/"))
+      events << {kind: tp.event, method: tp.method_id, owner: tp.defined_class.to_s,
+                 file: path.delete_prefix(ROOT + "/"), line: tp.lineno, time: now}
+    end
+  end
+  if MODE == "appmap"
+    appmap = AppMap.record { result = WORKLOAD.execute }
+    events = appmap.fetch("events") { appmap.fetch(:events) }
+  elsif MODE.start_with?("otel")
+    EXPORTER.reset
+    TRACER.in_span("synthetic.crm.operation") { result = WORKLOAD.execute }
+    events = EXPORTER.finished_spans.map do |span|
+      {kind: "span", name: span.name, trace_id: span.hex_trace_id, span_id: span.hex_span_id,
+       parent_span_id: span.parent_span_id.unpack1("H*"), start: span.start_timestamp, end: span.end_timestamp}
+    end
+  elsif tracer
+    tracer.enable(target_thread: Thread.current) { result = WORKLOAD.execute }
+  else
+    result = WORKLOAD.execute
+  end
+  [result, events, appmap]
+ensure
+  ActiveSupport::Notifications.unsubscribe(subscription) if subscription
+end
+
+def percentile(sorted, fraction)
+  sorted[[(sorted.size * fraction).ceil - 1, 0].max]
+end
+
+# Every mode must execute the identical operation and return the identical result.
+expected = WORKLOAD.execute
+WARMUP.times do
+  result, = capture
+  abort "Warmup correctness mismatch" unless result == expected
+end
+GC.start
+gc_before = GC.stat
+cpu_before = Process.times
+samples = []
+counts = []
+bytes = []
+sample_file = nil
+N.times do |i|
+  started = now
+  result, events, appmap = capture
+  encoded = JSON.generate(appmap || events)
+  samples << (now - started) * 1000
+  abort "Operation correctness mismatch" unless result == expected
+  counts << events.size
+  bytes << encoded.bytesize
+  if sample_file.nil? && !events.empty?
+    sample_file = appmap ? "sample.appmap.json" : "sample.events.json"
+    File.write(File.join(OUT, sample_file), encoded)
+  end
+end
+cpu_after = Process.times
+gc_after = GC.stat
+sorted = samples.sort
+rss_kib = File.read("/proc/self/status")[/^VmHWM:\s+(\d+) kB/, 1]&.to_i if File.exist?("/proc/self/status")
+report = {
+  mode: MODE, ruby: RUBY_DESCRIPTION, rails: Rails.version, yjit: defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled?,
+  revision: ENV["GITHUB_SHA"] || `git rev-parse HEAD`.strip,
+  iterations: N, warmup: WARMUP, boot_ms: BOOT_MS,
+  latency_ms: {p50: percentile(sorted, 0.50), p95: percentile(sorted, 0.95), p99: percentile(sorted, 0.99)},
+  operation_ms: samples, sequential_operations_per_second: N * 1000 / samples.sum,
+  cpu_seconds: (cpu_after.utime + cpu_after.stime) - (cpu_before.utime + cpu_before.stime),
+  allocated_objects: gc_after[:total_allocated_objects] - gc_before[:total_allocated_objects],
+  gc_count: gc_after[:count] - gc_before[:count],
+  gc_time_ms: gc_after[:time] && gc_before[:time] ? gc_after[:time] - gc_before[:time] : nil,
+  peak_rss_kib_linux: rss_kib,
+  events_per_operation: counts.sum.to_f / N, recorded_operations: counts.count(&:positive?),
+  serialized_bytes_per_operation: bytes.sum.to_f / N, result_sha256: Digest::SHA256.hexdigest(JSON.generate(expected)),
+  sample_file: sample_file, gems: Gem.loaded_specs.transform_values { |spec| spec.version.to_s }
+}
+abort "Expected telemetry is missing" if %w[notifications trace trace-native trace-line trace-notifications appmap otel-100].include?(MODE) && counts.sum.zero?
+File.write(File.join(OUT, "report.json"), JSON.pretty_generate(report))
+puts JSON.generate(report.reject { |key, _| %i[operation_ms gems].include?(key) })
