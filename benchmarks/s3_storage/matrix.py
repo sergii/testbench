@@ -69,6 +69,8 @@ def main():
     parser.add_argument("--order", choices=["forward", "reverse"], default="forward")
     parser.add_argument("--s3s-tmpfs", action="store_true")
     parser.add_argument("--tmpfs-all", action="store_true")
+    parser.add_argument("--tmpfs-gib", type=int, choices=[1, 2, 4], default=1)
+    parser.add_argument("--idle-timeout-zero", action="store_true", help="Diagnostic: SDK idle connection timeout of zero")
     parser.add_argument("--workers", type=int, choices=[1, 4, 16, 32], default=1)
     parser.add_argument("--minio-local-image", choices=["testbench-minio:source-9e49d5e"])
     args = parser.parse_args()
@@ -89,7 +91,8 @@ def main():
                TESTBENCH_S3_REPEATS=str(args.repeats), TESTBENCH_S3_SIZES=args.sizes,
                BUNDLE_GEMFILE=str(ROOT / "Gemfile.s3"), AWS_EC2_METADATA_DISABLED="true",
                RAILS_MAX_THREADS=str(args.workers + 2), TESTBENCH_S3_WORKERS=str(args.workers),
-               TESTBENCH_S3_ACCESS_KEY="testbench", TESTBENCH_S3_SECRET_KEY="testbench-secret")
+               TESTBENCH_S3_ACCESS_KEY="testbench", TESTBENCH_S3_SECRET_KEY="testbench-secret",
+               TESTBENCH_S3_IDLE_TIMEOUT_ZERO="1" if args.idle_timeout_zero else "0")
     for key in ("TESTBENCH_PARALLEL_DB", "AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3"):
         env.pop(key, None)
     pg = f"testbench-s3-{token}-pg"
@@ -124,7 +127,8 @@ def main():
             arm = out / label
             arm.mkdir()
             name = f"testbench-s3-{token}-{index}"
-            item = {"backend": backend, "mode": mode, "workers": args.workers, "status": "error"}
+            item = {"backend": backend, "mode": mode, "workers": args.workers, "status": "error",
+                    "idle_timeout_zero": args.idle_timeout_zero, "tmpfs_gib": args.tmpfs_gib if mode == "tmpfs" else None}
             arm_env = dict(env, TESTBENCH_S3_BACKEND=backend, TESTBENCH_S3_REPORT=str(arm / "workload.json"))
             stop, rows, thread = threading.Event(), [], None
             started_container = False
@@ -150,7 +154,7 @@ def main():
                     item["pull_seconds"] = time.monotonic() - before
                     info = json.loads(docker("image", "inspect", image))[0]
                     item.update(image_id=info["Id"], image_bytes=info["Size"], repo_digests=info.get("RepoDigests", []))
-                    storage = ["--tmpfs", mount + ":rw,size=1g,mode=1777"] if mode == "tmpfs" else ["-v", mount]
+                    storage = ["--tmpfs", mount + f":rw,size={args.tmpfs_gib}g,mode=1777"] if mode == "tmpfs" else ["-v", mount]
                     before = time.monotonic()
                     docker("run", "-d", "--name", name, "-p", f"127.0.0.1::{internal}",
                            *storage, *extra, image, *command)

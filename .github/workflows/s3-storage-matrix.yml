@@ -37,13 +37,32 @@ jobs:
         run: |
           args=()
           if [ "${{ steps.minio.outcome }}" = success ]; then args+=(--minio-local-image testbench-minio:source-9e49d5e); fi
-          python3 benchmarks/s3_storage/matrix.py --count 30 --repeats 3 --tmpfs-all "${args[@]}"
+          python3 benchmarks/s3_storage/matrix.py --count 30 --repeats 3 --tmpfs-all --tmpfs-gib 4 "${args[@]}"
       - name: Run concurrency series on the same runner
         if: ${{ !cancelled() && steps.minio.outcome != 'skipped' }}
         run: |
           result=0
+          backends=(disk s3s-fs rustfs s3mock)
+          args=()
+          if [ "${{ steps.minio.outcome }}" = success ]; then
+            backends+=(minio)
+            args+=(--minio-local-image testbench-minio:source-9e49d5e)
+          else
+            echo "::warning::MinIO source build failed; concurrency excludes MinIO"
+            result=1
+          fi
           for workers in 1 4 16 32; do
-            python3 benchmarks/s3_storage/matrix.py --backends disk s3s-fs rustfs s3mock --count 64 --repeats 3 --sizes 102400,1048576 --workers "$workers" || result=1
+            python3 benchmarks/s3_storage/matrix.py --backends "${backends[@]}" --count 64 --repeats 3 --sizes 102400,1048576 --workers "$workers" "${args[@]}" || result=1
+          done
+          exit "$result"
+      - name: SDK idle connection diagnostic (ABBA)
+        if: ${{ !cancelled() && steps.minio.outcome != 'skipped' }}
+        run: |
+          result=0
+          for mode in normal zero zero normal; do
+            args=()
+            if [ "$mode" = zero ]; then args+=(--idle-timeout-zero); fi
+            python3 benchmarks/s3_storage/matrix.py --backends s3s-fs --count 64 --repeats 3 --sizes 102400,1048576 "${args[@]}" || result=1
           done
           exit "$result"
       - name: Publish measured results and resolved dependencies

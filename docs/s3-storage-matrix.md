@@ -77,3 +77,42 @@ Block times are medians of three repeats, 30 full cycles each. s3s-fs uses 51.9x
 - Range diagnostic compares persistent vs fresh HTTP connections using presigned GET; captures status, Content-Range, CRC32 and 5-byte equality. Not a substitute for the original SDK contract. Presigned GET failures now report HTTP code, length and digest.
 - MinIO source build uses final upstream security release commit 9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a (2025-10-15), Go 1.24.8. This is a different reference version and custom image; its image size is not historical official image size. If build fails, try the original official tag, report unavailable. No unofficial mirrors. Source and AGPL license: https://github.com/minio/minio/tree/9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a
 - Remaining: browser/CORS, checksum rejection/expiration, restart durability, RSpec suite A/B, larger workload scale, repeated independent start measurements and exact resource accounting. Concurrency/extra tmpfs/source build results are not yet validated.
+
+## Run 2 measured results (2026-12-01)
+
+Source: [CI run 46669728539](https://github.com/sergii/testbench/actions/runs/46669728539), [artifact 15501402782](https://github.com/sergii/testbench/actions/runs/46669728539/artifacts/15501402782), head `5771ee13bef1724d8b32bde31e99e183022729b9`. Overall job failed because three sequential arms failed; all 16 concurrency arms passed, as did source build, artifact upload, baseline and seven assurance workflows.
+
+| Arm | Status | Idle mean MiB | Sampled peak MiB | 100 KiB s | 1 MiB s | 10 MiB s |
+|---|---|---:|---:|---:|---:|---:|
+| Disk | pass | N/A | N/A | 0.1725 | 0.3360 | 1.7047 |
+| s3s-fs disk | pass | 1.646 | 10.69 | 1.8172 | 2.2583 | 5.7830 |
+| s3s-fs tmpfs | pass | 1.522 | 16.3 | 1.8010 | 2.2104 | 5.7722 |
+| RustFS disk | pass | 86.487 | 176.6 | 1.0002 | 1.3434 | 5.1799 |
+| RustFS tmpfs | pass | 82.030 | 183.9 | 0.7601 | 1.0668 | 3.8197 |
+| S3Mock disk | pass | 265.500 | 305.9 | 0.9533 | 1.0521 | 3.9690 |
+| S3Mock tmpfs | pass | 278.700 | 696.0 | 0.8776 | 0.9387 | 3.8042 |
+| MinIO disk | pass | 69.260 | 292.8 | 0.6038 | 0.8516 | 4.6191 |
+| MinIO tmpfs (1 GiB) | fail | 70.170 | 1134.592 | 0.5528 | 0.7706 | N/A |
+| S3 Ninja disk | fail | 122.133 | 208.7 | N/A | N/A | N/A |
+| S3 Ninja tmpfs | fail | 105.900 | 207.9 | N/A | N/A | N/A |
+
+Times are median wall seconds for 30 cycles (three repeats). MinIO tmpfs passed all contracts and eight of nine repeats; final 10 MiB repeat failed with `Aws::S3::Errors::XMinioStorageFull` (minimum free drive threshold). No complete three-repeat median for that size. S3 Ninja failed range CRC32 validation and presigned GET HTTP 403 on both mounts, and all its measured workloads failed; strict integrity checks remain unchanged. MinIO source image identifies itself as DEVELOPMENT.GOGET; revision pinned by Dockerfile, not its runtime banner. s3s-fs disk uses 42.08x less idle memory than MinIO disk, but takes 3.01x/2.65x/1.25x as long for 100 KiB/1 MiB/10 MiB. The latency decision target is not met. tmpfs changes s3s-fs cycle times by -0.89%/-2.12%/-0.19%; sequential forward order prevents causal claims about other tmpfs improvements.
+
+### Concurrency (median cycles/s, 64 cycles per repeat, three repeats)
+
+| Workers | Disk 100 KiB | s3s-fs 100 KiB | RustFS 100 KiB | S3Mock 100 KiB | Disk 1 MiB | s3s-fs 1 MiB | RustFS 1 MiB | S3Mock 1 MiB |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 172.23 | 16.56 | 30.97 | 38.41 | 99.41 | 13.48 | 22.64 | 33.13 |
+| 4 | 174.90 | 56.73 | 59.20 | 51.04 | 86.56 | 42.71 | 41.30 | 46.31 |
+| 16 | 186.40 | 65.69 | 59.08 | 53.45 | 88.13 | 46.67 | 43.04 | 47.23 |
+| 32 | 152.84 | 65.78 | 58.23 | 52.12 | 84.30 | 45.84 | 44.82 | 46.97 |
+
+At 16 workers, s3s-fs small-file throughput is 3.97x its single-worker throughput, and 11.2% higher than RustFS. At 32 it plateaus. S3Mock remains narrowly ahead at 1 MiB. MinIO not included in this concurrency series. Fixed total work, shared runner and Rails/DB overhead limit interpretation; not a storage-only throughput test.
+
+### Range diagnostic
+
+s3s-fs disk presigned 5-byte range on a persistent HTTP connection: 0.814, 41.116, 41.927, 41.946, 42.034 ms. Fresh connections: 1.016, 0.812, 0.811, 0.856, 0.824 ms. All HTTP 206 with valid bytes. tmpfs reproduces pattern. RustFS/MinIO persistent range samples are approximately 0.6–1.8 ms. This isolates the observed delay to repeated use of a connection under this probe, not disk I/O; Nagle/delayed ACK remains a hypothesis without packet capture or server-side experiment.
+
+### Run 3 changes (not measured yet)
+
+Use a uniform 4 GiB tmpfs limit across all S3 arms, preserving the 1 GiB failure above. Include source-built MinIO in 1/4/16/32 concurrency. Add paired ABBA s3s-fs normal SDK settings vs http_idle_timeout=0 (explicit diagnostic only; not a proven fix or a guarantee of fresh sockets). Compare full-cycle and per-operation latency, preserving strict contracts. Other outstanding work: browser/CORS, expired signature/checksum rejection, restart persistence, 1,000/10,000 cycle endurance, real RSpec suite, repeated cold starts and exact resource accounting.
