@@ -41,3 +41,11 @@ Local raw sample files are under tmp/instrumentation and should never contain re
 - Aggregate repeated paired results, report relative overhead and missing coverage; choose a recorder only after measured results. Keep runtime recorder independent from SpecDrive Core and provide an optional artifact adapter.
 
 References: https://docs.ruby-lang.org/en/master/TracePoint.html ; https://guides.rubyonrails.org/active_support_instrumentation.html ; https://appmap.io/docs/reference/appmap-ruby.html ; https://opentelemetry.io/docs/languages/ruby/instrumentation/ ; https://opentelemetry.io/docs/languages/ruby/sampling/ .
+
+## Phase 2B and Phase 3: TracePoint optimization
+
+CI run 46682787558 (head 70e530e) passed all three instrumentation jobs. TracePoint observed execute/calculate/private double; Notifications and corrected OTel observed SQL and HTTP; TracePoint + Notifications observed all five. AppMap observed execute/calculate and 22 call/22 return events, but the private call and SQL/HTTP semantic fields were not recognized by the classifier. AppMap schema key counts are now reported without values to distinguish classifier gaps from recorder gaps. OTel 100% now records three spans (root, SQL, HTTP), with +12.0% median paired p50 overhead; prior OTel results omitted the HTTP span and are not equivalent. See the CI run for raw timing. Small negative overheads are noise, not speedups.
+
+    bash bin/benchmark-instrumentation trace-opt 3
+
+A dedicated same-runner A/B lane retains original trace and trace-notifications references. trace-prefix hoists path prefixes; trace-cache adds bounded per-capture path decisions; trace-compact defers owner/path conversion and hash creation until the tracer is disabled (retains original filtering); trace-optimized combines prefix/cache/compact; trace-optimized-notifications adds Rails events. No change to enabled event types or final event schema. Serialization is still included. Compare allocation counts, CPU, p50 and event parity. Each repetition checks result digest, event count, number of recorded operations, semantic coverage, event types and known method call order against its corresponding reference. These checks are limited to the synthetic sequential workload; not a general concurrency or exception-path guarantee. No expected speedup is assumed.

@@ -6,7 +6,7 @@ require "digest"
 require "rbconfig"
 
 MODE = ENV.fetch("INSTRUMENTATION_MODE", "baseline")
-MODES = %w[baseline notifications trace trace-native trace-line trace-notifications appmap-idle appmap otel-100 otel-10 otel-1]
+MODES = %w[baseline notifications trace trace-native trace-line trace-notifications trace-prefix trace-cache trace-compact trace-optimized trace-optimized-notifications appmap-idle appmap otel-100 otel-10 otel-1]
 abort "Unknown instrumentation mode" unless MODES.include?(MODE)
 abort "Local test database only" unless ENV["RAILS_ENV"] == "test" &&
   ENV["DATABASE_URL"].to_s.empty? &&
@@ -19,6 +19,10 @@ N = Integer(ENV.fetch("INSTRUMENTATION_ITERATIONS", "100"))
 WARMUP = Integer(ENV.fetch("INSTRUMENTATION_WARMUP", "10"))
 abort "Invalid iterations or warmup" unless (1..1000).cover?(N) && (0..100).cover?(WARMUP)
 ROOT = File.expand_path("../..", __dir__)
+ROOT_PREFIX = (ROOT + "/").freeze
+TRACE_PREFIXES = [(ROOT_PREFIX + "app/").freeze, (__dir__ + "/").freeze].freeze
+TRACE_OPT_MODES = %w[trace-prefix trace-cache trace-compact trace-optimized trace-optimized-notifications].freeze
+TRACE_WITH_NOTIFICATIONS = %w[trace-notifications trace-optimized-notifications].freeze
 OUT = File.expand_path(ENV.fetch("INSTRUMENTATION_OUTPUT"))
 abort "Use a fresh output directory under tmp/instrumentation" unless OUT.start_with?(File.join(ROOT, "tmp/instrumentation/")) && !File.exist?(OUT)
 FileUtils.mkdir_p(OUT)
@@ -69,7 +73,7 @@ def capture
   appmap = nil
   subscription = nil
   tracer = nil
-  if MODE == "notifications" || MODE == "trace-notifications"
+  if MODE == "notifications" || TRACE_WITH_NOTIFICATIONS.include?(MODE)
     subscription = ActiveSupport::Notifications.monotonic_subscribe(/\A(?:sql\.active_record|process_action\.action_controller|render_.*\.action_view)\z/) do |name, start, finish, _id, _payload|
       events << {kind: "notification", name: name, elapsed_ms: (finish - start) * 1000}
     end
@@ -78,11 +82,33 @@ def capture
     kinds = [:call, :return, :raise]
     kinds += [:c_call, :c_return] if MODE == "trace-native"
     kinds += [:line] if MODE == "trace-line"
+    optimized = TRACE_OPT_MODES.include?(MODE)
+    cached = %w[trace-cache trace-optimized trace-optimized-notifications].include?(MODE)
+    compact = %w[trace-compact trace-optimized trace-optimized-notifications].include?(MODE)
+    # The cache belongs to one recording, not the process; bound retained paths.
+    path_cache = {}
     tracer = TracePoint.new(*kinds) do |tp|
       path = tp.path
-      next unless path && (path.start_with?(ROOT + "/app/") || path.start_with?(__dir__ + "/"))
-      events << {kind: tp.event, method: tp.method_id, owner: tp.defined_class.to_s,
-                 file: path.delete_prefix(ROOT + "/"), line: tp.lineno, time: now}
+      next unless path
+      if cached
+        included = path_cache.fetch(path) do
+          decision = path.start_with?(*TRACE_PREFIXES)
+          path_cache[path] = decision if path_cache.size < 2048
+          decision
+        end
+      elsif optimized && MODE != "trace-compact"
+        included = path.start_with?(*TRACE_PREFIXES)
+      else
+        included = path.start_with?(ROOT + "/app/") || path.start_with?(__dir__ + "/")
+      end
+      next unless included
+
+      if compact
+        events << [tp.event, tp.method_id, tp.defined_class, path, tp.lineno, now]
+      else
+        events << {kind: tp.event, method: tp.method_id, owner: tp.defined_class.to_s,
+                   file: path.delete_prefix(optimized ? ROOT_PREFIX : ROOT + "/"), line: tp.lineno, time: now}
+      end
     end
   end
   if MODE == "appmap"
@@ -99,6 +125,15 @@ def capture
     end
   elsif tracer
     tracer.enable(target_thread: Thread.current) { result = WORKLOAD.execute }
+    # Normalize compact records after disabling the tracer. Serialization remains timed.
+    if compact
+      events.map! do |event|
+        next event unless event.is_a?(Array)
+        kind, method_name, owner, path, line, time = event
+        {kind: kind, method: method_name, owner: owner.to_s,
+         file: path.delete_prefix(ROOT_PREFIX), line: line, time: time}
+      end
+    end
   else
     result = WORKLOAD.execute
   end
@@ -114,17 +149,22 @@ def coverage_for(events)
   matched = {}
   span_names = []
   event_types = Hash.new(0)
+  schema_keys = Hash.new(0)
+  known_call_sequence = []
   events.each do |event|
     row = event.transform_keys(&:to_s)
     kind = row["kind"].to_s
     event_type = row["event"].to_s
     event_types[kind.empty? ? event_type : kind] += 1
+    # Only schema keys are counted, never SQL text, headers or values.
+    row.keys.each { |key| schema_keys[key] += 1 } if MODE == "appmap"
     owner = (row["owner"] || row["defined_class"]).to_s
     method_name = (row["method"] || row["method_id"]).to_s
     if owner == "RuntimeInstrumentation::Workload" &&
        (kind == "call" || event_type == "call") &&
        expected.first(3).include?(method_name)
       matched[method_name] = true
+      known_call_sequence << method_name
     end
     if kind == "notification"
       matched["sql"] = true if row["name"] == "sql.active_record"
@@ -142,7 +182,7 @@ def coverage_for(events)
   end
   {expected: expected, observed: expected.select { |key| matched[key] },
    missing: expected.reject { |key| matched[key] }, span_categories: span_names.tally,
-   event_types: event_types}
+   event_types: event_types, schema_keys: schema_keys, known_call_sequence: known_call_sequence}
 end
 
 # Regression guard for AppMap's in-memory Symbol-valued event type.
@@ -200,8 +240,9 @@ end
 coverage = coverage_for(coverage_events).merge(operations: coverage_samples)
 if MODE.start_with?("trace")
   abort "TracePoint missed expected Ruby calls" unless (%w[execute calculate double] - coverage[:observed]).empty?
+  abort "TracePoint call sequence changed" unless coverage[:known_call_sequence] == %w[execute calculate double]
 end
-if %w[notifications trace-notifications].include?(MODE)
+if MODE == "notifications" || TRACE_WITH_NOTIFICATIONS.include?(MODE)
   abort "Notifications missed SQL or controller event" unless (%w[sql http] - coverage[:observed]).empty?
 end
 if MODE == "otel-100"
@@ -223,6 +264,6 @@ report = {
   serialized_bytes_per_operation: bytes.sum.to_f / N, result_sha256: Digest::SHA256.hexdigest(JSON.generate(expected)),
   coverage: coverage, sample_file: sample_file, gems: Gem.loaded_specs.transform_values { |spec| spec.version.to_s }
 }
-abort "Expected telemetry is missing" if %w[notifications trace trace-native trace-line trace-notifications appmap otel-100].include?(MODE) && counts.sum.zero?
+abort "Expected telemetry is missing" if (MODE.start_with?("trace") || %w[notifications appmap otel-100].include?(MODE)) && counts.sum.zero?
 File.write(File.join(OUT, "report.json"), JSON.pretty_generate(report))
 puts JSON.generate(report.reject { |key, _| %i[operation_ms gems].include?(key) })
