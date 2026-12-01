@@ -1,0 +1,76 @@
+name: S3 storage matrix (experimental)
+on:
+  pull_request:
+    paths:
+      - 'Gemfile.s3'
+      - 'benchmarks/s3_storage/**'
+      - '.github/workflows/s3-storage-matrix.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: false
+      - name: Resolve isolated benchmark bundle
+        run: |
+          cp Gemfile.lock Gemfile.s3.lock
+          BUNDLE_GEMFILE=Gemfile.s3 bundle install
+          git diff --exit-code -- Gemfile.lock
+      - name: Validate harness
+        run: |
+          python3 -m py_compile benchmarks/s3_storage/matrix.py
+          for f in benchmarks/s3_storage/*.rb; do ruby -c "$f"; done
+      - name: Build MinIO from pinned upstream source
+        id: minio
+        continue-on-error: true
+        run: docker build -t testbench-minio:source-9e49d5e -f benchmarks/s3_storage/MinIO.Dockerfile .
+      - name: Run sequential storage matrix
+        run: |
+          args=()
+          if [ "${{ steps.minio.outcome }}" = success ]; then args+=(--minio-local-image testbench-minio:source-9e49d5e); fi
+          python3 benchmarks/s3_storage/matrix.py --count 30 --repeats 3 --tmpfs-all --tmpfs-gib 4 "${args[@]}"
+      - name: Run concurrency series on the same runner
+        if: ${{ !cancelled() && steps.minio.outcome != 'skipped' }}
+        run: |
+          result=0
+          backends=(disk s3s-fs rustfs s3mock)
+          args=()
+          if [ "${{ steps.minio.outcome }}" = success ]; then
+            backends+=(minio)
+            args+=(--minio-local-image testbench-minio:source-9e49d5e)
+          else
+            echo "::warning::MinIO source build failed; concurrency excludes MinIO"
+            result=1
+          fi
+          for workers in 1 4 16 32; do
+            python3 benchmarks/s3_storage/matrix.py --backends "${backends[@]}" --count 64 --repeats 3 --sizes 102400,1048576 --workers "$workers" "${args[@]}" || result=1
+          done
+          exit "$result"
+      - name: SDK idle connection diagnostic (ABBA)
+        if: ${{ !cancelled() && steps.minio.outcome != 'skipped' }}
+        run: |
+          result=0
+          for mode in normal zero zero normal; do
+            args=()
+            if [ "$mode" = zero ]; then args+=(--idle-timeout-zero); fi
+            python3 benchmarks/s3_storage/matrix.py --backends s3s-fs --count 64 --repeats 3 --sizes 102400,1048576 "${args[@]}" || result=1
+          done
+          exit "$result"
+      - name: Publish measured results and resolved dependencies
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: s3-storage-matrix
+          path: |
+            benchmarks/results/s3-storage-*/
+            Gemfile.s3.lock
+          if-no-files-found: warn
