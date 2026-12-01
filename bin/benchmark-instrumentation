@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/lib/environment.sh
+required_ruby="$(tr -d '[:space:]' < .ruby-version)"
+activate_ruby || die "Install the baseline Ruby first."
+guard_local_database
+[ "${TESTBENCH_DB_PORT:-55432}" = 55432 ] || die "Use the baseline test database."
+export RAILS_ENV=test
+group="${1:-core}"
+runs="${2:-3}"
+case "$runs" in 1|2|3|4|5) ;; *) die "Runs must be 1..5." ;; esac
+case "$group" in
+  core) modes=(baseline notifications trace trace-native trace-line trace-notifications) ;;
+  appmap) modes=(baseline appmap-idle appmap) ;;
+  otel) modes=(baseline otel-100 otel-10 otel-1) ;;
+  *) die "Usage: bash bin/benchmark-instrumentation [core|appmap|otel] [runs]" ;;
+esac
+unset APPMAP APPMAP_RECORD_REQUESTS APPMAP_RECORD_REMOTE
+export BUNDLE_GEMFILE="$PWD/Gemfile"
+bundle check
+if [ "$group" != core ]; then
+  candidate="$PWD/Gemfile.instrumentation-$group"
+  [ -f "$candidate.lock" ] || cp Gemfile.lock "$candidate.lock"
+  BUNDLE_GEMFILE="$candidate" BUNDLE_FROZEN=false bundle install
+  bundle exec ruby experiments/runtime_instrumentation/verify_lock.rb Gemfile.lock "$candidate.lock"
+fi
+root="$PWD/tmp/instrumentation/$(date -u +%Y%m%dT%H%M%S)-$group-$$"
+mkdir -p "$root"
+for ((run=1;run<=runs;run++)); do
+  for mode in "${modes[@]}"; do
+    bundlefile="$PWD/Gemfile"
+    if [ "$mode" != baseline ] && [ "$group" != core ]; then
+      bundlefile="$candidate"
+    fi
+    BUNDLE_GEMFILE="$bundlefile" INSTRUMENTATION_MODE="$mode" INSTRUMENTATION_OUTPUT="$root/$run-$mode" \
+      bundle exec ruby experiments/runtime_instrumentation/run.rb
+  done
+done
+git diff --exit-code -- Gemfile.lock
+printf 'Reports: %s\n' "$root"
