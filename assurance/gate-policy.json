@@ -1,0 +1,30 @@
+{
+  "schema_version": "0.1",
+  "id": "testbench-reference-preview-v1",
+  "scope": "Seven configured TestBench checks only; no release approval or full CSA coverage. Other baseline tests remain independent.",
+  "checks": {
+    "01-ra": {
+      "expect": "partial",
+      "reason": "Feature inventory is not requirements validation."
+    },
+    "02-aa": {
+      "expect": "passed"
+    },
+    "03-ca": {
+      "expect": "passed"
+    },
+    "04-bv-gherkin": {
+      "expect": "passed"
+    },
+    "04-bv-browser": {
+      "expect": "passed"
+    },
+    "04-iv": {
+      "expect": "passed"
+    },
+    "05-sa": {
+      "expect": "partial",
+      "reason": "Lock availability is not a dependency vulnerability, provenance or reproducibility audit."
+    }
+  }
+}

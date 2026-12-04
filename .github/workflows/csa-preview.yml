@@ -1,0 +1,14 @@
+name: CSA reference preview
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  csa:
+    uses: sergii/petstore/.github/workflows/csa-reusable.yml@cff830fe8aa5fd8c3770ebf7132cf64e750267d8
+    with:
+      core_ref: 'cff830fe8aa5fd8c3770ebf7132cf64e750267d8'
+      profile: assurance/profile.json
+      gate_policy: assurance/gate-policy.json
+      ruby_version: '4.0.10'
