@@ -1,12 +1,6 @@
 name: CI runner economics model
 
 on:
-  pull_request:
-    paths:
-      - 'benchmarks/ci_runner/economics.py'
-      - 'benchmarks/ci_runner/test_economics.py'
-      - 'benchmarks/ci_runner/providers.json'
-      - '.github/workflows/ci-runner-economics.yml'
   workflow_dispatch:
 
 permissions:

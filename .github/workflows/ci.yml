@@ -1,4 +1,4 @@
-name: Baseline Benchmark
+name: CI
 on:
   push:
     branches: [main]
@@ -7,13 +7,29 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: baseline-benchmark-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  benchmark:
+  lint:
+    name: "01 / Static checks"
+    uses: ./.github/workflows/03-code-assurance.yml
+  requirements:
+    name: "02 / Requirements inventory"
+    needs: lint
+    uses: ./.github/workflows/01-requirements-assurance.yml
+  documentation:
+    name: "02 / Documentation"
+    needs: lint
+    uses: ./.github/workflows/08-documentation-assurance.yml
+  dependencies:
+    name: "03 / Locked dependencies"
+    needs: [requirements, documentation]
+    uses: ./.github/workflows/05-supply-chain-assurance.yml
+  unit:
+    name: "04 / Pure Ruby unit specs"
+    needs: dependencies
     runs-on: ubuntu-24.04
-    env:
-      RAILS_ENV: test
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
         with:
@@ -22,42 +38,42 @@ jobs:
         with:
           ruby-version: '4.0.10'
           bundler-cache: true
-      - name: Prepare local benchmark environment
+      - run: bundle exec rspec spec/unit --fail-fast --seed 12345
+  architecture:
+    name: "05 / Architecture"
+    needs: unit
+    uses: ./.github/workflows/02-architecture-assurance.yml
+  delivery:
+    name: "05 / Delivery"
+    needs: unit
+    uses: ./.github/workflows/06-delivery-assurance.yml
+  verification:
+    name: "06 / Functional verification"
+    needs: [architecture, delivery]
+    uses: ./.github/workflows/04-software-verification.yml
+  baseline:
+    name: "07 / Baseline benchmark"
+    needs: verification
+    uses: ./.github/workflows/baseline-benchmark.yml
+  operational:
+    name: "Operational scope"
+    needs: lint
+    uses: ./.github/workflows/07-operational-assurance.yml
+  gate:
+    name: CI gate
+    if: ${{ always() }}
+    needs: [lint, requirements, documentation, dependencies, unit, architecture, delivery, verification, baseline]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require successful mandatory stages
+        env:
+          RESULTS: ${{ toJSON(needs) }}
         run: |
-          bin/setup
-          bin/setup
-      - name: Benchmark runner smoke
-        run: bin/benchmark run --profile ci-smoke --workload unit --warmup 1 --runs 2 --timeout 120
-      - name: Synthetic workload smoke
-        run: |
-          for workload in synthetic-unit synthetic-db synthetic-factories synthetic-requests; do
-            bin/benchmark run --profile ci-smoke --workload "$workload" --examples 100 --warmup 0 --runs 1 --timeout 180
-          done
-      - name: Repeat unmodified PostgreSQL baseline (CI)
-        run: |
-          bin/benchmark run --profile ci-baseline --workload fast --warmup 1 --runs 3 --timeout 180
-          bin/benchmark run --profile ci-baseline --workload synthetic-db --examples 1000 --warmup 1 --runs 3 --timeout 300
-          bin/benchmark run --profile ci-baseline --workload synthetic-factories --examples 100 --warmup 1 --runs 3 --timeout 300
-      - name: Upload benchmark reports
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: benchmark-smoke
-          path: benchmarks/results/
-          if-no-files-found: ignore
-      - name: Verify dependency lock remains unchanged
-        run: git diff --exit-code -- Gemfile.lock
-      - name: Save resolved dependencies and schema
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: baseline-dependencies
-          path: |
-            Gemfile.lock
-            db/schema.rb
-      - name: PostgreSQL logs
-        if: failure()
-        run: docker compose logs postgres
-      - name: Stop database
-        if: always()
-        run: docker compose down -v
+          python3 - <<'PY'
+          import json, os
+          results = json.loads(os.environ["RESULTS"])
+          failed = {name: job["result"] for name, job in results.items() if job["result"] != "success"}
+          if failed:
+              raise SystemExit(f"Required stages did not succeed: {failed}")
+          PY

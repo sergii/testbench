@@ -1,11 +1,5 @@
 name: TestProf recipe experiment
 on:
-  pull_request:
-    paths:
-      - 'benchmarks/workloads/testprof_recipes_spec.rb'
-      - 'bin/benchmark-recipes'
-      - 'lib/testbench/recipe_comparison.rb'
-      - '.github/workflows/recipes-experiment.yml'
   workflow_dispatch:
 jobs:
   recipes:

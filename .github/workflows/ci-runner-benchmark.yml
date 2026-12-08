@@ -1,11 +1,6 @@
 name: CI runner provider benchmark
 
 on:
-  pull_request:
-    paths:
-      - 'benchmarks/ci_runner/**'
-      - 'docs/ci-runner-benchmark.md'
-      - '.github/workflows/ci-runner-benchmark.yml'
   workflow_dispatch:
     inputs:
       provider:

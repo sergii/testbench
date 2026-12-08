@@ -1,8 +1,5 @@
 name: SpecDrive 10k matched GC endurance
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/browser-gc-endurance.yml'
   workflow_dispatch:
 permissions:
   contents: read

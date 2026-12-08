@@ -1,12 +1,9 @@
 name: "02 Architecture Assurance"
 on:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: native-assurance-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   zeitwerk:
     name: "Zeitwerk namespace consistency"

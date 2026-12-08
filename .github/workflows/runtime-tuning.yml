@@ -1,11 +1,5 @@
 name: Ruby runtime tuning experiment
 on:
-  pull_request:
-    paths:
-      - 'Gemfile.bootsnap'
-      - 'bin/benchmark-runtime-tuning'
-      - 'lib/testbench/runtime_tuning*.rb'
-      - '.github/workflows/runtime-tuning.yml'
   workflow_dispatch:
 jobs:
   tuning:

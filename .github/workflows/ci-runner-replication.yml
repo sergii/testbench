@@ -1,11 +1,6 @@
 name: CI runner replication
 
 on:
-  pull_request:
-    paths:
-      - 'benchmarks/ci_runner/replication.py'
-      - 'benchmarks/ci_runner/test_replication.py'
-      - '.github/workflows/ci-runner-replication.yml'
   workflow_dispatch:
     inputs:
       provider:

@@ -1,9 +1,6 @@
 name: Specdrive Importmap cache experiment
 on:
-  pull_request:
-    paths:
-      - 'lib/testbench/importmap_cache_comparison.rb'
-      - '.github/workflows/importmap-cache.yml'
+  workflow_dispatch:
 jobs:
   cache:
     runs-on: ubuntu-24.04

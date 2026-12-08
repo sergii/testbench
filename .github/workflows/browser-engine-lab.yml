@@ -1,12 +1,5 @@
 name: Experimental browser engine lab
 on:
-  push:
-    branches: [research/ladybird-browser]
-    paths:
-      - '.github/workflows/browser-engine-lab.yml'
-      - 'spec/support/browser_driver.rb'
-      - 'benchmarks/ladybird/**'
-      - 'benchmarks/browser_engines/**'
   workflow_dispatch:
 permissions:
   contents: read

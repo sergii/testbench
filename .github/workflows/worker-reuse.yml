@@ -8,11 +8,6 @@ on:
         type: choice
         options: ['100', '1000', '10000']
         default: '100'
-  pull_request:
-    paths:
-      - 'benchmarks/workloads/browser_spec.rb'
-      - 'lib/testbench/worker_reuse_comparison.rb'
-      - '.github/workflows/worker-reuse.yml'
 jobs:
   reuse:
     runs-on: ubuntu-24.04

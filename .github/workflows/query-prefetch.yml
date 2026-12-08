@@ -1,9 +1,6 @@
 name: Specdrive query prefetch experiment
 on:
-  pull_request:
-    paths:
-      - 'lib/testbench/query_prefetch_comparison.rb'
-      - '.github/workflows/query-prefetch.yml'
+  workflow_dispatch:
 jobs:
   prefetch:
     runs-on: ubuntu-24.04

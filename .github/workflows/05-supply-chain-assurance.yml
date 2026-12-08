@@ -1,14 +1,9 @@
 name: "05 Supply Chain Assurance"
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: native-assurance-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   locked-dependencies:
     name: "Locked dependencies (partial)"

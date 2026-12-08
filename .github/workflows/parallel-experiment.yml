@@ -1,10 +1,5 @@
 name: Parallel RSpec experiment
 on:
-  pull_request:
-    paths:
-      - 'bin/benchmark-parallel'
-      - 'lib/testbench/parallel_runner.rb'
-      - '.github/workflows/parallel-experiment.yml'
   workflow_dispatch:
 jobs:
   parallel:

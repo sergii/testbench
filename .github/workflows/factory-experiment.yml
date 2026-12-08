@@ -1,11 +1,5 @@
 name: FactoryBot strategy experiment
 on:
-  pull_request:
-    paths:
-      - 'benchmarks/workloads/factory_strategies_spec.rb'
-      - 'bin/benchmark-factories'
-      - 'lib/testbench/factory_comparison.rb'
-      - '.github/workflows/factory-experiment.yml'
   workflow_dispatch:
 jobs:
   strategies:

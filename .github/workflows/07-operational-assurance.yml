@@ -1,12 +1,9 @@
 name: "07 Operational Assurance"
 on:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: native-assurance-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   production-target:
     name: "Production target (N/A - no deployed environment)"

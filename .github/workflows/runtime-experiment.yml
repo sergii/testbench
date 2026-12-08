@@ -1,10 +1,5 @@
 name: Ruby YJIT runtime experiment
 on:
-  pull_request:
-    paths:
-      - 'bin/benchmark-runtime'
-      - 'lib/testbench/runtime*.rb'
-      - '.github/workflows/runtime-experiment.yml'
   workflow_dispatch:
 jobs:
   yjit:

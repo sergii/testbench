@@ -1,10 +1,6 @@
 name: CI runner Rust and Docker workload
 
 on:
-  pull_request:
-    paths:
-      - 'benchmarks/ci_runner/builds.py'
-      - '.github/workflows/ci-runner-builds.yml'
   workflow_dispatch:
     inputs:
       provider:
