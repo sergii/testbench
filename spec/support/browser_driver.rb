@@ -9,19 +9,37 @@ module TestbenchBrowser
     when "selenium" then :selenium_chrome_headless
     when "specdrive" then :specdrive
     when "ladybird" then :ladybird
+    when "lightpanda" then :lightpanda
+    when "moli", "moli-layout", "moli-realtime" then mode.tr("-", "_").to_sym
     else raise ArgumentError, "Unknown browser driver: #{mode}"
     end
   end
 
+  def remote_engine
+    case selected
+    when :ladybird then "ladybird"
+    when :lightpanda then "lightpanda"
+    when :moli, :moli_layout, :moli_realtime then "moli"
+    end
+  end
+
   def configure!
-    if selected == :ladybird
+    if remote_engine
       require "uri"
-      uri = URI.parse(ENV.fetch("LADYBIRD_WEBDRIVER_URL", "http://127.0.0.1:4444"))
+      default_url = remote_engine == "ladybird" ? ENV.fetch("LADYBIRD_WEBDRIVER_URL", "http://127.0.0.1:4444") : "http://127.0.0.1:9222"
+      uri = URI.parse(ENV.fetch("TESTBENCH_WEBDRIVER_URL", default_url))
       unless uri.scheme == "http" && %w[127.0.0.1 localhost].include?(uri.host) && uri.userinfo.nil?
-        raise ArgumentError, "Ladybird WebDriver must use a local HTTP endpoint"
+        raise ArgumentError, "Experimental WebDriver must use a local HTTP endpoint"
       end
-      Capybara.register_driver(:ladybird) do |app|
-        caps = Selenium::WebDriver::Remote::Capabilities.new(browser_name: "ladybird", "ladybird:headless" => true)
+      Capybara.register_driver(selected) do |app|
+        # Lightpanda upstream documents accepting Chrome options; do not infer identity from requested capabilities.
+        caps = if remote_engine == "ladybird"
+          Selenium::WebDriver::Remote::Capabilities.new(browser_name: "ladybird", "ladybird:headless" => true)
+        elsif remote_engine == "lightpanda"
+          Selenium::WebDriver::Chrome::Options.new
+        else
+          Selenium::WebDriver::Remote::Capabilities.new
+        end
         Capybara::Selenium::Driver.new(app, browser: :remote, url: uri.to_s, capabilities: caps)
       end
     elsif ENV["TESTBENCH_BROWSER_REPORT"]
@@ -59,12 +77,12 @@ module TestbenchBrowser
     expected_class = expected == :specdrive ? Specdrive::CapybaraAdapter::Driver : Capybara::Selenium::Driver
     raise "Unexpected driver implementation" unless driver.is_a?(expected_class)
     details = { "id" => example.id, "driver" => actual.to_s, "class" => driver.class.name }
-    if expected == :ladybird
+    if remote_engine
       caps = driver.browser.capabilities
-      raise "Unexpected browser identity: #{caps.browser_name}" unless caps.browser_name.to_s.downcase == "ladybird"
+      raise "Unexpected browser identity: #{caps.browser_name}" unless caps.browser_name.to_s.downcase == remote_engine
       details["browser_name"] = caps.browser_name
       details["browser_version"] = caps.browser_version
-      raise "Missing Ladybird version" if caps.browser_version.to_s.empty?
+      raise "Missing browser version" if caps.browser_version.to_s.empty?
     elsif expected == :specdrive
       diagnostics = driver.diagnostics.transform_keys(&:to_s)
       details["diagnostics"] = diagnostics
