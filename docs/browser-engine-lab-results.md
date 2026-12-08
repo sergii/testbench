@@ -60,3 +60,16 @@ All 1,200 repeated example executions (including warmup) passed across the three
 Specdrive was approximately 1.67x faster in wall time than Chrome on this workload; Moli realtime was essentially equal to Chrome in wall time but used about 75% less sampled summed RSS. Specdrive RSS varied substantially between measured rounds (roughly 620–985 MiB); median is not a memory ceiling. Sampled CPU and RSS exclude PostgreSQL, RSS double-counts shared pages, CPU may miss short-lived processes. These are workload-specific results, not general browser rankings. Parallel and long endurance remain untested.
 
 Next: investigate Lightpanda upload protocol, preserve the full gate, and only benchmark it once admitted; run parallel/endurance experiments explicitly after normal CI succeeds.
+
+### Lightpanda WebDriver upload diagnosis
+
+The exact pinned upstream sources confirm two independent transport gaps:
+
+- [Selenium Ruby 4.54.0 Remote::Features](https://github.com/SeleniumHQ/selenium/blob/selenium-4.54.0/rb/lib/selenium/webdriver/remote/features.rb) uses POST session/:session_id/se/file for remote file transfer; [Remote::Driver](https://github.com/SeleniumHQ/selenium/blob/selenium-4.54.0/rb/lib/selenium/webdriver/remote/driver.rb) installs a file detector. This explains the observed UnknownCommandError; the original RSpec report did not capture HTTP requests.
+- [Lightpanda 1.0.7 HTTP command routing](https://github.com/lightpanda-io/browser/blob/1.0.7/src/server/bidi/http_command.zig#L275-L297) lacks the Selenium upload extension. [elementSendKeys](https://github.com/lightpanda-io/browser/blob/1.0.7/src/server/bidi/http_command.zig#L865-L879) explicitly rejects file inputs. Disabling the remote detector therefore cannot make classic WebDriver file upload work. CDP file input support is separate and not validated by our CRM suite.
+
+Keep the original attachment test, do not replace it with a DOM shortcut. Lightpanda is a partial-coverage functional candidate, not admitted to full browser benchmarks. Revisit when pinned upstream WebDriver supports both needed commands, or evaluate CDP as a separately identified transport.
+
+### Parallel scaling experiment
+
+Manual workflow [browser-engine-parallel.yml](../.github/workflows/browser-engine-parallel.yml) compares Chrome, Moli realtime and persistent Specdrive only after complete system and Gherkin gates pass. Fixed workload of 100 discovered example IDs, exactly-once shards across 1/2/4/8/16 workers, one warmup and three measured runs per profile/count. Dedicated PostgreSQL database and ActiveStorage root per worker; separate Moli server/loopback port per worker; aggregate process-tree sampled RSS and CPU. Fast contract tests run in static CI. No automatic benchmark trigger; manually run after CI passes on the tested revision. No parallel results yet. A GitHub workflow must exist on the default branch before manual dispatch is available.

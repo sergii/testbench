@@ -34,4 +34,5 @@ jobs:
           git ls-files -z '*.py' | xargs -0 -r python3 -m py_compile
           git ls-files -z '*.mjs' | xargs -0 -r -n 1 node --check
           python3 script/assurance/test_github_reporting.py
+          python3 -m unittest discover -s benchmarks/browser_engines -p test_parallel_benchmark.py
           ruby script/assurance/test_ci_policy.rb
