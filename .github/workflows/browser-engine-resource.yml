@@ -1,0 +1,74 @@
+name: Experimental browser engine resource benchmark
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matched-functional:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RAILS_ENV: test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: bin/setup
+      - name: Fetch pinned candidate binaries
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/engines" tmp/browser-engine-resource
+          cd "$RUNNER_TEMP/engines"
+          curl -fsSL --retry 2 --max-time 120 https://github.com/lexmount/moli/releases/download/v1.1.31/moli-x86_64-unknown-linux-gnu.tar.gz -o moli.tar.gz
+          curl -fsSL --retry 2 --max-time 120 https://github.com/lightpanda-io/browser/releases/download/1.0.7/lightpanda-x86_64-linux -o lightpanda
+          printf '%s\n' '53fdb093864b67a645225cedf95f91ffd0243b000984ab80a48ddbdb43828f8b  moli.tar.gz' '955491863b0eec8c92a2093697205d331a8944174965ba3f772c67492e3a4d16  lightpanda' | sha256sum --check
+          tar -xzf moli.tar.gz --no-same-owner
+          chmod 0755 lightpanda
+          moli="$(find "$PWD" -type f -name moli -print -quit)"
+          test -x "$moli"
+          echo "MOLI_BINARY=$moli" >> "$GITHUB_ENV"
+          echo "LIGHTPANDA_BINARY=$PWD/lightpanda" >> "$GITHUB_ENV"
+      - name: Prepare identical isolated bundle
+        run: |
+          set -euo pipefail
+          cp Gemfile.lock Gemfile.browser.lock
+          export BUNDLE_GEMFILE="$PWD/Gemfile.browser"
+          BUNDLE_FROZEN=false bundle install
+          ruby -rbundler -e '
+            a,b = ARGV.map { |p| Bundler::LockfileParser.new(Bundler.read_file(p)).specs.map { |s| [s.name,s.version.to_s,s.platform.to_s] } }
+            abort "Baseline dependencies changed" unless (a-b).empty? && (b-a).map(&:first).uniq == ["specdrive"]
+          ' Gemfile.lock Gemfile.browser.lock
+          export BUNDLE_FROZEN=true
+          bundle exec specdrive setup
+          bundle exec specdrive doctor
+          cp Gemfile.browser.lock tmp/browser-engine-resource/
+          git diff --exit-code -- Gemfile.lock
+      - name: Full compatibility and matched resource benchmark
+        run: |
+          set -euo pipefail
+          export BUNDLE_GEMFILE="$PWD/Gemfile.browser" BUNDLE_FROZEN=true
+          uname -a > tmp/browser-engine-resource/platform.txt
+          lscpu > tmp/browser-engine-resource/cpu.txt
+          free -b > tmp/browser-engine-resource/memory.txt
+          google-chrome --version > tmp/browser-engine-resource/chrome-version.txt
+          ruby --version > tmp/browser-engine-resource/ruby-version.txt
+          node --version > tmp/browser-engine-resource/node-version.txt
+          python3 -m py_compile benchmarks/browser_engines/resource_benchmark.py
+          python3 benchmarks/browser_engines/resource_benchmark.py
+      - name: Upload raw evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: browser-engine-resource-benchmark
+          path: tmp/browser-engine-resource/
+          if-no-files-found: warn
+      - name: Stop disposable database
+        if: always()
+        run: docker compose down -v

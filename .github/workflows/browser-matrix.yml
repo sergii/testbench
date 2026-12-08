@@ -1,12 +1,5 @@
 name: Selenium Specdrive rails-jsdom matrix
 on:
-  pull_request:
-    paths:
-      - 'Gemfile.browser_matrix'
-      - 'benchmarks/browser_matrix/**'
-      - 'lib/testbench/browser_matrix.rb'
-      - 'bin/benchmark-browser-matrix'
-      - '.github/workflows/browser-matrix.yml'
   workflow_dispatch:
 jobs:
   matrix:

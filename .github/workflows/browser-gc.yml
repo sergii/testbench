@@ -1,12 +1,5 @@
 name: Specdrive forced GC investigation
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/browser-gc.yml'
-      - 'benchmarks/workloads/scale_probe.rb'
-      - 'lib/testbench/browser_scale.rb'
-      - 'bin/benchmark-browser-scale'
-      - 'spec/unit/browser_scale_spec.rb'
   workflow_dispatch:
 jobs:
   gc:

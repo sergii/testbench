@@ -1,9 +1,5 @@
 name: Specdrive native CRM comparison
 on:
-  pull_request:
-    paths:
-      - 'benchmarks/browser_matrix/native_scenario.rb'
-      - '.github/workflows/native-crm.yml'
   workflow_dispatch:
 jobs:
   native:

@@ -1,8 +1,5 @@
 name: SpecDrive GC interval sweep
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/browser-gc-intervals.yml'
   workflow_dispatch:
 permissions:
   contents: read

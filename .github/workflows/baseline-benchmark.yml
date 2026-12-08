@@ -1,0 +1,58 @@
+name: Baseline Benchmark
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    env:
+      RAILS_ENV: test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0.10'
+          bundler-cache: true
+      - name: Prepare local benchmark environment
+        run: |
+          bin/setup
+          bin/setup
+      - name: Benchmark runner smoke
+        run: bin/benchmark run --profile ci-smoke --workload unit --warmup 1 --runs 2 --timeout 120
+      - name: Synthetic workload smoke
+        run: |
+          for workload in synthetic-unit synthetic-db synthetic-factories synthetic-requests; do
+            bin/benchmark run --profile ci-smoke --workload "$workload" --examples 100 --warmup 0 --runs 1 --timeout 180
+          done
+      - name: Repeat unmodified PostgreSQL baseline (CI)
+        run: |
+          bin/benchmark run --profile ci-baseline --workload fast --warmup 1 --runs 3 --timeout 180
+          bin/benchmark run --profile ci-baseline --workload synthetic-db --examples 1000 --warmup 1 --runs 3 --timeout 300
+          bin/benchmark run --profile ci-baseline --workload synthetic-factories --examples 100 --warmup 1 --runs 3 --timeout 300
+      - name: Upload benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: benchmark-smoke
+          path: benchmarks/results/
+          if-no-files-found: ignore
+      - name: Verify dependency lock remains unchanged
+        run: git diff --exit-code -- Gemfile.lock
+      - name: Save resolved dependencies and schema
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: baseline-dependencies
+          path: |
+            Gemfile.lock
+            db/schema.rb
+      - name: PostgreSQL logs
+        if: failure()
+        run: docker compose logs postgres
+      - name: Stop database
+        if: always()
+        run: docker compose down -v

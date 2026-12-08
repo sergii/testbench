@@ -1,0 +1,5 @@
+# Operational assurance is explicitly not applicable until a deployment target exists.
+paths:
+  .github/workflows/07-operational-assurance.yml:
+    ignore:
+      - '^constant expression "false" in condition\. remove the if: section$'

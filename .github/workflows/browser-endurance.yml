@@ -1,12 +1,5 @@
 name: Specdrive browser endurance
 on:
-  pull_request:
-    paths:
-      - 'Gemfile.browser_scale'
-      - 'benchmarks/workloads/scale_probe.rb'
-      - 'lib/testbench/browser_scale.rb'
-      - 'bin/benchmark-browser-scale'
-      - '.github/workflows/browser-endurance.yml'
   workflow_dispatch:
     inputs:
       examples:

@@ -1,13 +1,5 @@
 name: Specdrive worker memory investigation
 on:
-  pull_request:
-    paths:
-      - 'Gemfile.browser_scale'
-      - 'benchmarks/workloads/scale_probe.rb'
-      - 'lib/testbench/browser_scale.rb'
-      - 'bin/benchmark-browser-scale'
-      - 'spec/unit/browser_scale_spec.rb'
-      - '.github/workflows/browser-memory.yml'
   workflow_dispatch:
 jobs:
   memory:

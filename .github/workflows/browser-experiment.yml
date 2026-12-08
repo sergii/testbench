@@ -1,12 +1,5 @@
 name: Selenium versus Specdrive
 on:
-  pull_request:
-    paths:
-      - 'Gemfile.browser'
-      - 'bin/benchmark-browser'
-      - 'spec/support/browser_driver.rb'
-      - 'lib/testbench/browser_comparison.rb'
-      - '.github/workflows/browser-experiment.yml'
   workflow_dispatch:
 jobs:
   comparison:

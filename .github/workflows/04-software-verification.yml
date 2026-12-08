@@ -1,16 +1,12 @@
 name: "04 Software Verification"
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: native-assurance-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   bv-gherkin:
+    needs: iv-rspec
     name: "BV / Executable Gherkin"
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -30,7 +26,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p tmp/assurance
-          bin/test gherkin --format documentation --format json --out tmp/assurance/gherkin.json
+          bin/test gherkin --fail-fast --format documentation --format json --out tmp/assurance/gherkin.json
       - name: Publish native test summary
         if: always()
         run: python3 script/assurance/rspec_summary.py tmp/assurance/gherkin.json
@@ -51,6 +47,7 @@ jobs:
         if: always()
         run: docker compose down -v
   bv-browser:
+    needs: bv-gherkin
     name: "BV / Browser acceptance (Selenium)"
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -70,7 +67,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p tmp/assurance
-          bin/test selenium --format documentation --format json --out tmp/assurance/selenium.json
+          bin/test selenium --fail-fast --format documentation --format json --out tmp/assurance/selenium.json
       - name: Publish native test summary
         if: always()
         run: python3 script/assurance/rspec_summary.py tmp/assurance/selenium.json
@@ -110,7 +107,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p tmp/assurance
-          bin/test fast --format documentation --format json --out tmp/assurance/fast.json
+          bin/test fast --fail-fast --format documentation --format json --out tmp/assurance/fast.json
       - name: Publish native test summary
         if: always()
         run: python3 script/assurance/rspec_summary.py tmp/assurance/fast.json

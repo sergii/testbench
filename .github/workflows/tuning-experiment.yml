@@ -1,11 +1,5 @@
 name: PostgreSQL tuning experiment
 on:
-  pull_request:
-    paths:
-      - 'compose.benchmark.tuned.yml'
-      - 'bin/benchmark-storage'
-      - 'lib/testbench/tuning_comparison.rb'
-      - '.github/workflows/tuning-experiment.yml'
   workflow_dispatch:
 
 jobs:

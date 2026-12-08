@@ -1,11 +1,5 @@
 name: PostgreSQL storage experiment
 on:
-  pull_request:
-    paths:
-      - 'compose.benchmark.*.yml'
-      - 'bin/benchmark-storage'
-      - 'lib/testbench/**'
-      - '.github/workflows/storage-experiment.yml'
   workflow_dispatch:
 
 jobs:

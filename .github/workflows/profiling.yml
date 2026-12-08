@@ -1,11 +1,5 @@
 name: TestProf profiling
 on:
-  pull_request:
-    paths:
-      - 'Gemfile.profile'
-      - 'bin/profile'
-      - 'spec/rails_helper.rb'
-      - '.github/workflows/profiling.yml'
   workflow_dispatch:
 
 jobs:

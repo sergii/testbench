@@ -1,12 +1,5 @@
 name: Persisted fixture setup experiment
 on:
-  pull_request:
-    paths:
-      - 'benchmarks/fixtures/**'
-      - 'benchmarks/workloads/persisted_setup_spec.rb'
-      - 'bin/benchmark-fixtures'
-      - 'lib/testbench/fixtures_comparison.rb'
-      - '.github/workflows/fixtures-experiment.yml'
   workflow_dispatch:
 jobs:
   persisted-setup:

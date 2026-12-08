@@ -41,3 +41,7 @@ Each DB-dependent check has its own ephemeral GitHub-hosted runner and
 Compose cleanup. No local databases are removed by these workflows.
 This pilot is not a production-release policy. Branch protection is not
 changed. The earlier CSA engine experiment in PR #27 is preserved separately.
+
+## Ordered CI update (2026-12-08)
+
+The original independent triggers described above are historical. The required checks now run through the fail-fast [CI execution policy](ci-execution-policy.md). Numbered domains retain reusable and manual entry points; the baseline benchmark is a final stage. Research workflows are manual-only. Existing assurance scope and evidence are unchanged; required status-check names need review before merging.

@@ -1,9 +1,6 @@
 name: CI runner Rails workload
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/ci-runner-rails.yml'
   workflow_dispatch:
     inputs:
       provider:

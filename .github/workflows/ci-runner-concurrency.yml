@@ -1,11 +1,6 @@
 name: CI runner concurrency benchmark
 
 on:
-  pull_request:
-    paths:
-      - 'benchmarks/ci_runner/concurrency.py'
-      - 'benchmarks/ci_runner/benchmark.py'
-      - '.github/workflows/ci-runner-concurrency.yml'
   workflow_dispatch:
     inputs:
       provider:
