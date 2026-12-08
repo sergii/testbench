@@ -83,6 +83,12 @@ module TestbenchBrowser
       details["browser_name"] = caps.browser_name
       details["browser_version"] = caps.browser_version
       raise "Missing browser version" if caps.browser_version.to_s.empty?
+    elsif expected == :selenium_chrome_headless
+      caps = driver.browser.capabilities
+      raise "Unexpected browser identity: #{caps.browser_name}" unless caps.browser_name.to_s.downcase == "chrome"
+      details["browser_name"] = caps.browser_name
+      details["browser_version"] = caps.browser_version
+      raise "Missing browser version" if caps.browser_version.to_s.empty?
     elsif expected == :specdrive
       diagnostics = driver.diagnostics.transform_keys(&:to_s)
       details["diagnostics"] = diagnostics
