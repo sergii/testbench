@@ -41,3 +41,22 @@ Repeat [compatibility run 47956527672](https://github.com/sergii/testbench/actio
 New isolated workflow browser-engine-resource.yml gates complete JavaScript system and Turnip suites before allowing an engine into the repeated 100-case Turbo CRM workload. Chrome, Lightpanda, Moli realtime and pinned Specdrive/jsdom31 with worker reuse use the same isolated dependency bundle. One warmup and three measured samples per admitted profile, same runner and exact example IDs, driver evidence required. Failed candidates are not included in speed ratios.
 
 Linux /proc sampling includes Ruby runner, browser server and observed descendants. Summed RSS can double-count shared pages; sampled CPU is a lower bound because short-lived processes can escape sampling. Database memory/CPU is excluded. These are explicitly sampled metrics, not cgroup peak memory or exact CPU accounting. Parallel scaling and 1,000/10,000-case endurance remain future experiments. No performance results yet.
+
+## Compatibility v3 and 100-example resource benchmark (2026-12-08)
+
+[Compatibility v3](https://github.com/sergii/testbench/actions/runs/47957492622): Obscura passed all seven CDP smoke checks after correcting the PID/argv parsing; executable identity was independently verified. This is a synthetic CDP fixture, not Rails or pixel-fidelity validation. Chrome, Moli realtime and Lightpanda again passed their initial gates; Moli default/layout failed.
+
+[Resource run 47957617959](https://github.com/sergii/testbench/actions/runs/47957617959), [raw artifact 16123265768](https://github.com/sergii/testbench/actions/runs/47957617959/artifacts/16123265768). Same Ubuntu runner and isolated dependency bundle. Complete system and Gherkin gates, then one warmup and three measured runs of 100 identical Turbo CRM scenarios per admitted profile.
+
+| Profile | System | Gherkin | Median wall s | Median RSpec s | Sampled peak summed RSS MiB | Sampled CPU s (lower bound) |
+|---|---:|---:|---:|---:|---:|---:|
+| Chrome | 15/15 | 11/11 | 52.5244 | 50.6669 | 1306.95 | 79.76 |
+| Moli realtime | 15/15 | 11/11 | 52.5654 | 50.8001 | 332.16 | 55.08 |
+| Specdrive persistent | 15/15 | 11/11 | 31.3928 | 29.6631 | 750.87 | 33.68 |
+| Lightpanda | 14/15 | 11/11 | not evaluated | not evaluated | not evaluated | not evaluated |
+
+All 1,200 repeated example executions (including warmup) passed across the three admitted profiles. The overall workflow correctly failed because Lightpanda was not admitted. Its failed example is `./spec/system/notes_spec.rb[1:2]`, "Notes in Chrome uploads a synthetic document", Selenium UnknownCommandError at line 23. Exact unsupported protocol command not established by the RSpec report. Do not bypass the attachment assertion or report full compatibility. Investigate whether the remote upload extension or another WebDriver command is unsupported.
+
+Specdrive was approximately 1.67x faster in wall time than Chrome on this workload; Moli realtime was essentially equal to Chrome in wall time but used about 75% less sampled summed RSS. Specdrive RSS varied substantially between measured rounds (roughly 620–985 MiB); median is not a memory ceiling. Sampled CPU and RSS exclude PostgreSQL, RSS double-counts shared pages, CPU may miss short-lived processes. These are workload-specific results, not general browser rankings. Parallel and long endurance remain untested.
+
+Next: investigate Lightpanda upload protocol, preserve the full gate, and only benchmark it once admitted; run parallel/endurance experiments explicitly after normal CI succeeds.
