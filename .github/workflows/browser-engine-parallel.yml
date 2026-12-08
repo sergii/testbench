@@ -28,20 +28,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
-      - name: Fetch pinned candidate binaries
+      - name: Verify partition and evidence contracts
+        run: python3 -m unittest discover -s benchmarks/browser_engines -p test_parallel_benchmark.py
+      - name: Fetch pinned Moli binary
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/engines" tmp/browser-engine-parallel
           cd "$RUNNER_TEMP/engines"
           curl -fsSL --retry 2 --max-time 120 https://github.com/lexmount/moli/releases/download/v1.1.31/moli-x86_64-unknown-linux-gnu.tar.gz -o moli.tar.gz
-          curl -fsSL --retry 2 --max-time 120 https://github.com/lightpanda-io/browser/releases/download/1.0.7/lightpanda-x86_64-linux -o lightpanda
-          printf '%s\n' '53fdb093864b67a645225cedf95f91ffd0243b000984ab80a48ddbdb43828f8b  moli.tar.gz' '955491863b0eec8c92a2093697205d331a8944174965ba3f772c67492e3a4d16  lightpanda' | sha256sum --check
+          printf '%s\n' '53fdb093864b67a645225cedf95f91ffd0243b000984ab80a48ddbdb43828f8b  moli.tar.gz' | sha256sum --check
           tar -xzf moli.tar.gz --no-same-owner
-          chmod 0755 lightpanda
           moli="$(find "$PWD" -type f -name moli -print -quit)"
           test -x "$moli"
           echo "MOLI_BINARY=$moli" >> "$GITHUB_ENV"
-          echo "LIGHTPANDA_BINARY=$PWD/lightpanda" >> "$GITHUB_ENV"
       - name: Prepare identical isolated bundle
         run: |
           set -euo pipefail
@@ -67,8 +66,6 @@ jobs:
           for i in $(seq 1 16); do
             docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U testbench -d postgres -c "CREATE DATABASE testbench_parallel_$i TEMPLATE testbench_test"
           done
-      - name: Verify partition and evidence contracts
-        run: python3 -m unittest discover -s benchmarks/browser_engines -p test_parallel_benchmark.py
       - name: Compare parallel workers
         run: |
           set -euo pipefail
