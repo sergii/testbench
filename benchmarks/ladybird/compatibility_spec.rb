@@ -6,7 +6,7 @@ RSpec.describe "Real browser compatibility", type: :feature, js: true do
   before do
     expect(Capybara.current_driver).to eq(TestbenchBrowser.selected)
     caps = page.driver.browser.capabilities
-    expected = TestbenchBrowser.selected == :ladybird ? "ladybird" : "chrome"
+    expected = TestbenchBrowser.remote_engine || "chrome"
     expect(caps.browser_name.downcase).to eq(expected)
     expect(caps.browser_version.to_s).not_to be_empty
     sign_in_browser
@@ -30,18 +30,28 @@ RSpec.describe "Real browser compatibility", type: :feature, js: true do
     expect(page).to have_current_path(new_session_path, ignore_query: true)
   end
 
-  it "reports rendered geometry and captures a viewport PNG" do
+  it "reports rendered geometry and captures a viewport PNG", visual: true do
     visit root_path
+    page.execute_script(<<~JS)
+      const probe = document.createElement("div");
+      probe.id = "geometry-probe";
+      probe.style.cssText = "position:fixed;left:17px;top:23px;width:123px;height:47px;background:#c31b24;box-sizing:border-box";
+      document.body.appendChild(probe);
+    JS
     dimensions = page.evaluate_script(<<~JS)
       (() => {
-        const rect = document.documentElement.getBoundingClientRect();
-        return { width: rect.width, height: rect.height,
+        const rect = document.getElementById("geometry-probe").getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height,
           viewportWidth: innerWidth, viewportHeight: innerHeight, dpr: devicePixelRatio };
       })()
     JS
-    %w[width height viewportWidth viewportHeight dpr].each do |key|
+    expect(dimensions.values_at("x", "y", "width", "height")).to eq([17, 23, 123, 47])
+    %w[viewportWidth viewportHeight dpr].each do |key|
       expect(dimensions.fetch(key)).to be > 0
     end
+
+    page.execute_script("document.getElementById('geometry-probe').style.width = '191px'")
+    expect(page.evaluate_script("document.getElementById('geometry-probe').getBoundingClientRect().width")).to eq(191)
 
     Dir.mktmpdir("testbench-browser-") do |dir|
       path = File.join(dir, "viewport.png")
