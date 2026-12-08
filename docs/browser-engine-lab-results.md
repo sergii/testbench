@@ -21,3 +21,23 @@ Date: 2026-12-08. Ubuntu 24.04, run [47956216185](https://github.com/sergii/test
 - Timings are individual RSpec durations, different runners, one sample per profile; NOT controlled benchmark or end-to-end speedups. Failed workloads are excluded. Repeat on a single runner using matched examples, seed and fresh processes.
 
 Follow-up: same-runner Chrome/Lightpanda/Moli realtime benchmark; expand compatibility (upload, explicit Turbo Frames/Stimulus, pixel oracle); no merge until reviewed. Specdrive/jsdom comparison requires the same scenario assertions and lifecycle.
+
+## Controlled functional benchmark
+
+Run [47956664926](https://github.com/sergii/testbench/actions/runs/47956664926), commit 73ed0b6b7591a6c825184c97aa5aa425e7390823. One Ubuntu 24.04 runner, three profiles, one warmup and five measured runs per profile, identical eight example IDs, seed and assertions. All 144 example executions (including warmup) passed.
+
+| Profile | Median RSpec seconds | Median wall seconds | Wall reduction vs Chrome | RSpec speedup |
+|---|---:|---:|---:|---:|
+| Chrome | 5.431729091 | 8.081181171 | baseline | 1.00x |
+| Moli realtime | 4.318148984 | 6.917545539 | 14.4% | 1.26x |
+| Lightpanda | 1.665660342 | 4.276684790 | 47.1% | 3.26x |
+
+Wall time includes external browser server startup and cleanup, Ruby process boot and workload. RSpec duration is narrower. Setup/downloads are outside timing. These results describe eight tested functional cases, not general performance or browser API coverage.
+
+Repeat [compatibility run 47956527672](https://github.com/sergii/testbench/actions/runs/47956527672) again confirms Chrome, Lightpanda and Moli realtime; Moli default and layout fail. Obscura verification failed because the probe accidentally double-escaped the numeric PID regex (also the NUL separator). Fixed in e563d8886f12fb6a29ead7beec405be38ccb78a6; no capability claim until retest. The failed candidate profiles remain visible.
+
+## Larger benchmark
+
+New isolated workflow browser-engine-resource.yml gates complete JavaScript system and Turnip suites before allowing an engine into the repeated 100-case Turbo CRM workload. Chrome, Lightpanda, Moli realtime and pinned Specdrive/jsdom31 with worker reuse use the same isolated dependency bundle. One warmup and three measured samples per admitted profile, same runner and exact example IDs, driver evidence required. Failed candidates are not included in speed ratios.
+
+Linux /proc sampling includes Ruby runner, browser server and observed descendants. Summed RSS can double-count shared pages; sampled CPU is a lower bound because short-lived processes can escape sampling. Database memory/CPU is excluded. These are explicitly sampled metrics, not cgroup peak memory or exact CPU accounting. Parallel scaling and 1,000/10,000-case endurance remain future experiments. No performance results yet.
