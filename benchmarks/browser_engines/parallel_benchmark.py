@@ -57,7 +57,8 @@ def environment(profile, worker, prefix):
                TESTBENCH_BROWSER_DRIVER=profile,
                TESTBENCH_BROWSER_REUSE="on", TESTBENCH_EXAMPLES=str(EXAMPLES),
                TESTBENCH_BROWSER_REPORT=str(prefix.with_suffix(".drivers.jsonl").resolve()),
-               TESTBENCH_WEBDRIVER_URL=f"http://127.0.0.1:{9300 + worker}")
+               TESTBENCH_WEBDRIVER_URL=f"http://127.0.0.1:{9300 + worker}",
+               TESTBENCH_CAPYBARA_PORT=str(19000 + worker))
     return env
 
 
@@ -98,6 +99,13 @@ def run_sample(profile, workers, phase, ids):
     result = {"profile": profile, "workers": workers, "phase": phase, "status": "failed"}
     start = time.monotonic()
     try:
+        # Capybara's dynamically chosen port can race with other workers.
+        # Reserve a distinct port per worker outside Linux's usual ephemeral range.
+        for i in range(1, workers + 1):
+            port = 19000 + i
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                probe.bind(("127.0.0.1", port))
         if profile == "moli-realtime":
             for i in range(1, workers + 1):
                 port = 9300 + i
@@ -160,7 +168,8 @@ def main():
     if (os.environ.get("TESTBENCH_EXPERIMENT_DB") != "1"
             or os.environ.get("TESTBENCH_DB_PORT") != "55433"
             or not os.environ.get("COMPOSE_PROJECT_NAME", "").startswith("testbench-storage-parallel-")
-            or os.environ.get("DATABASE_URL") or os.environ.get("TESTBENCH_PARALLEL_DB")):
+            or os.environ.get("DATABASE_URL") or os.environ.get("TESTBENCH_PARALLEL_DB")
+            or os.environ.get("TESTBENCH_CAPYBARA_PORT")):
         raise RuntimeError("Use the disposable browser parallel workflow")
     OUT.mkdir(parents=True, exist_ok=True)
     serial.OUT = OUT / "gates"

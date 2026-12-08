@@ -24,6 +24,16 @@ module TestbenchBrowser
   end
 
   def configure!
+    if ENV.key?("TESTBENCH_CAPYBARA_PORT")
+      worker = ENV.fetch("TESTBENCH_PARALLEL_DB", "")[/\Atestbench_parallel_([1-9]|1[0-6])\z/, 1]
+      port = Integer(ENV.fetch("TESTBENCH_CAPYBARA_PORT"), 10)
+      unless worker && ENV["TESTBENCH_EXPERIMENT_DB"] == "1" && ENV["TESTBENCH_DB_PORT"] == "55433" &&
+          ENV.fetch("COMPOSE_PROJECT_NAME", "").start_with?("testbench-storage-parallel-") && port == 19000 + worker.to_i
+        raise ArgumentError, "Invalid isolated Capybara worker port"
+      end
+      Capybara.server_host = "127.0.0.1"
+      Capybara.server_port = port
+    end
     if remote_engine
       require "uri"
       default_url = remote_engine == "ladybird" ? ENV.fetch("LADYBIRD_WEBDRIVER_URL", "http://127.0.0.1:4444") : "http://127.0.0.1:9222"

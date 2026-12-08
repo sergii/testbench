@@ -75,3 +75,19 @@ Keep the original attachment test, do not replace it with a DOM shortcut. Lightp
 Manual workflow [browser-engine-parallel.yml](../.github/workflows/browser-engine-parallel.yml) compares Chrome, Moli realtime and persistent Specdrive only after complete system and Gherkin gates pass. Fixed workload of 100 discovered example IDs, exactly-once shards across 1/2/4/8/16 workers, one warmup and three measured runs per profile/count. Dedicated PostgreSQL database and ActiveStorage root per worker; separate Moli server/loopback port per worker; aggregate process-tree sampled RSS and CPU. Fast contract tests run in static CI. No automatic benchmark trigger; manually run after CI passes on the tested revision. No parallel results yet. A GitHub workflow must exist on the default branch before manual dispatch is available.
 
 The last normal CI on 7363d89 passed every mandatory stage ([run 47961593728](https://github.com/sergii/testbench/actions/runs/47961593728)). The parallel experiment also supports an explicit same-repository PR label request, with normal CI preflight on the exact new revision, to enable testing before merging. See [CI execution policy](ci-execution-policy.md). No parallel timing results yet.
+
+## Parallel scaling attempt 1 (2026-12-08)
+
+[Run 47963179334](https://github.com/sergii/testbench/actions/runs/47963179334), [raw artifact 16126397557](https://github.com/sergii/testbench/actions/runs/47963179334/artifacts/16126397557). Preflight and all three full compatibility gates passed. Runner: 4 logical CPUs, 16,464,277,504 bytes RAM (~15.33 GiB). Fixed 100-case workload per sample, warmup excluded, three measured samples per completed arm.
+
+| Workers | Chrome wall s | Moli realtime wall s | Specdrive wall s | Chrome RSS MiB | Moli RSS MiB | Specdrive RSS MiB |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 54.50 | 55.20 | 33.86 | 1312 | 336 | 837 |
+| 2 | 35.86 | 32.00 | 20.82 | 2610 | 603 | 1195 |
+| 4 | 31.56 | 23.67 | 18.67 | 5219 | 1192 | 2012 |
+| 8 | 38.15 | 26.94 | 25.42 | 10327 | 2234 | 3189 |
+| 16 | incomplete | infrastructure failure | incomplete | — | — | — |
+
+At 16 workers, all warmups and all first-round arms passed; Specdrive also passed round 2. Moli round 2 worker 12 failed example [1:92] with Errno::EADDRINUSE from Puma binding 127.0.0.1:45539. Raw evidence: moli-realtime/16/round-2/worker-12.json. Fail-fast aborted remaining arms, so no 16-worker medians are valid. This is a harness port collision, not proof of a Moli defect. Final empty-database verification was not reached. Complete 1–8-worker arms retain valid per-shard evidence but do not constitute a fully successful experiment. Four workers was fastest for all three engines on this four-logical-CPU runner, not a universal optimum. Summed RSS double-counts shared pages and is not physical memory usage.
+
+Fix: assign Capybara/Puma loopback ports 19001–19016 by worker, independently of WebDriver ports 9301–9316; validate experiment scope in Ruby, preflight port availability and test the port mapping. No test assertions, example IDs or measured sample counts changed. Re-run on the fixed revision before declaring 16-worker compatibility or successful scaling.

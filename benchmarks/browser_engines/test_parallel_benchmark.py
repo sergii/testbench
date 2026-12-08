@@ -1,6 +1,7 @@
 import unittest
+from pathlib import Path
 
-from parallel_benchmark import partition, selector, verify_report
+from parallel_benchmark import partition, selector, verify_report, environment
 
 
 class ParallelContractTest(unittest.TestCase):
@@ -12,6 +13,12 @@ class ParallelContractTest(unittest.TestCase):
             self.assertEqual(sorted(ids), sorted(i for shard in shards for i in shard))
             self.assertLessEqual(max(map(len, shards)) - min(map(len, shards)), 1)
             self.assertTrue(all(selector(shard).startswith("benchmarks/workloads/browser_spec.rb[") for shard in shards))
+
+    def test_worker_ports_are_unique_and_disjoint(self):
+        envs = [environment("moli-realtime", i, Path(f"worker-{i}")) for i in range(1, 17)]
+        self.assertEqual([str(i) for i in range(19001, 19017)], [e["TESTBENCH_CAPYBARA_PORT"] for e in envs])
+        self.assertEqual([f"http://127.0.0.1:{i}" for i in range(9301, 9317)], [e["TESTBENCH_WEBDRIVER_URL"] for e in envs])
+        self.assertEqual(16, len({e["TESTBENCH_PARALLEL_DB"] for e in envs}))
 
     def test_rejects_duplicate_ids_and_unexpected_selector(self):
         with self.assertRaises(ValueError):
