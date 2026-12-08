@@ -62,12 +62,12 @@ try {
     assert.equal(expected, "obscura", "Unverified engine identity: " + identity);
     assert.ok(identity.includes("chrome/"), "Unexpected compatibility identity");
     const pid = process.env.TESTBENCH_CDP_PID;
-    assert.match(pid || "", /^\\d+$/);
+    assert.match(pid || "", /^[0-9]+$/);
     const exe = await readlink("/proc/" + pid + "/exe");
     assert.equal(exe, process.env.BROWSER_BINARY);
     const hash = createHash("sha256").update(await readFile("/proc/" + pid + "/exe")).digest("hex");
     assert.equal(hash, process.env.TESTBENCH_CDP_BINARY_SHA256);
-    const argv = (await readFile("/proc/" + pid + "/cmdline", "utf8")).split("\\0").filter(Boolean);
+    const argv = (await readFile("/proc/" + pid + "/cmdline", "utf8")).split(String.fromCharCode(0)).filter(Boolean);
     assert.ok(argv.includes("serve") && argv.includes("9222"));
     evidence.identity = { source: "verified-local-process", pid, exe, hash, argv, reported: identity };
   } else {
