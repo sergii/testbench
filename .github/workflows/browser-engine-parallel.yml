@@ -1,10 +1,19 @@
 name: Experimental browser parallel scaling
 on:
   workflow_dispatch:
+  pull_request:
+    types: [labeled]
 permissions:
   contents: read
+concurrency:
+  group: browser-parallel-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
+  preflight:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.action == 'labeled' && github.event.label.name == 'benchmark:browser-parallel' && github.event.pull_request.head.repo.full_name == github.repository) }}
+    uses: ./.github/workflows/ci.yml
   scaling:
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:

@@ -37,7 +37,17 @@ Dir.glob(File.join(workflows, "*.yml")).each do |path|
 
   workflow = load_workflow.call(name)
   triggers = workflow.fetch("on") { workflow.fetch(true) }
-  check.call((triggers.keys & %w[push pull_request pull_request_target schedule workflow_run]).empty?, "#{name} starts outside CI gate")
+  automatic = triggers.keys & %w[push pull_request pull_request_target schedule workflow_run]
+  if name == "browser-engine-parallel"
+    check.call(automatic == ["pull_request"] && triggers.fetch("pull_request") == {"types" => ["labeled"]}, "parallel benchmark must be explicitly requested")
+    preflight = workflow.fetch("jobs").fetch("preflight")
+    condition = preflight.fetch("if")
+    check.call(preflight.fetch("uses") == "./.github/workflows/ci.yml", "parallel benchmark must run normal CI")
+    check.call(condition.include?("github.event.action == 'labeled'") && condition.include?("github.event.label.name == 'benchmark:browser-parallel'") && condition.include?("github.event.pull_request.head.repo.full_name == github.repository"), "parallel opt-in must be exact and same-repository")
+    check.call(needs.call(workflow.fetch("jobs").fetch("scaling")) == ["preflight"], "parallel benchmark must wait for CI")
+  else
+    check.call(automatic.empty?, "#{name} starts outside CI gate")
+  end
   check.call(triggers.key?("workflow_dispatch"), "#{name} must remain manually runnable")
 end
 puts "CI policy verified"
