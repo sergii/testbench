@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { writeFile } from "node:fs/promises";
+import { writeFile, readFile, readlink } from "node:fs/promises";
+import { createHash } from "node:crypto";
 
 const endpoint = new URL(process.env.TESTBENCH_CDP_URL || "http://127.0.0.1:9222");
 assert.equal(endpoint.protocol, "http:");
@@ -57,7 +58,21 @@ try {
   const info = await command("Browser.getVersion");
   evidence.version = info;
   const identity = [version.Browser, version["Moli-Version"] && "moli", info.product].filter(Boolean).join(" ").toLowerCase();
-  assert.ok(identity.includes(expected), "Unverified engine identity: " + identity);
+  if (!identity.includes(expected)) {
+    assert.equal(expected, "obscura", "Unverified engine identity: " + identity);
+    assert.ok(identity.includes("chrome/"), "Unexpected compatibility identity");
+    const pid = process.env.TESTBENCH_CDP_PID;
+    assert.match(pid || "", /^\\d+$/);
+    const exe = await readlink("/proc/" + pid + "/exe");
+    assert.equal(exe, process.env.BROWSER_BINARY);
+    const hash = createHash("sha256").update(await readFile("/proc/" + pid + "/exe")).digest("hex");
+    assert.equal(hash, process.env.TESTBENCH_CDP_BINARY_SHA256);
+    const argv = (await readFile("/proc/" + pid + "/cmdline", "utf8")).split("\\0").filter(Boolean);
+    assert.ok(argv.includes("serve") && argv.includes("9222"));
+    evidence.identity = { source: "verified-local-process", pid, exe, hash, argv, reported: identity };
+  } else {
+    evidence.identity = { source: "protocol", reported: identity };
+  }
   evidence.checks.push("identity");
   ({ targetId } = await command("Target.createTarget", { url: "about:blank" }));
   ({ sessionId } = await command("Target.attachToTarget", { targetId, flatten: true }));
