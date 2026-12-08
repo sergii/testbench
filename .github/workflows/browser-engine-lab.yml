@@ -86,6 +86,7 @@ jobs:
               obscura) args=(serve --host 127.0.0.1 --port 9222 --allow-private-network) ;;
             esac
             printf '%q ' "$BROWSER_BINARY" "${args[@]}" > "$out/argv.txt"
+            if (echo > /dev/tcp/127.0.0.1/9222) 2>/dev/null; then echo "Port 9222 already occupied"; exit 1; fi
             LIGHTPANDA_DISABLE_TELEMETRY=true "$BROWSER_BINARY" "${args[@]}" > "$out/server.log" 2>&1 &
             pid=$!
             trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
@@ -98,6 +99,10 @@ jobs:
             test "$ready" = true
           fi
           if [ "$PROFILE" = obscura ]; then
+            ss -ltnp "sport = :9222" | tee "$out/listener.txt"
+            grep -F "pid=$pid," "$out/listener.txt"
+            export TESTBENCH_CDP_PID="$pid"
+            export TESTBENCH_CDP_BINARY_SHA256="$(sha256sum "$BROWSER_BINARY" | cut -d " " -f 1)"
             TESTBENCH_CDP_ENGINE=obscura TESTBENCH_CDP_VISUAL=1 TESTBENCH_CDP_PNG="$out/viewport.png" \
               timeout 120 node benchmarks/browser_engines/cdp_probe.mjs > "$out/cdp.json"
             exit
@@ -116,6 +121,15 @@ jobs:
           esac
           printf 'functional=%s\nvisual=%s\n' "$functional" "$visual" > "$out/status.txt"
           test "$functional" = 0 && test "$visual" = 0
+      - name: Print evidence summary
+        if: always()
+        run: |
+          for f in tmp/browser-engine-lab/status.txt tmp/browser-engine-lab/cdp.json; do
+            if [ -f "$f" ]; then cat "$f"; fi
+          done
+          for f in tmp/browser-engine-lab/functional.json tmp/browser-engine-lab/visual.json; do
+            if [ -f "$f" ]; then jq '{summary, failures: [.examples[] | select(.status != "passed") | {id, description, status, exception: .exception.message}]}' "$f"; fi
+          done
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v6
